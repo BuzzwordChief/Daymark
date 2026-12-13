@@ -33,7 +33,7 @@ function myDay(el,filterText='',showDone=false){
   function row(item){
     if(item.check){
       return `<button class="dayRow dayCheck" data-check="${item.index}">
-        ${toolIcon(2,22)}<span>${esc(item.title)}<small>${esc(item.subtitle)}</small></span>
+        ${item.personal?Checkins.notebook(22):toolIcon(2,22)}<span>${esc(item.title)}<small>${esc(item.subtitle)}</small></span>
         ${dayTime(item.day)}${icon('lean',15)}
       </button>`;
     }

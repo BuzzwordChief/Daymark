@@ -48,7 +48,7 @@
 [data-theme=dark] .axis svg{stroke:var(--muted)}
 [data-theme=dark] #toast{background:#e2eee6;color:#123426}
 [data-theme=dark] #pageSheet .formTitle{color:var(--ink)}
-[data-theme=dark] :is(.columnLine b,.laneHint,.docDrop,#inlineCard .link){color:var(--muted)}
+[data-theme=dark] :is(.laneHint,.docDrop,#inlineCard .link){color:var(--muted)}
 [data-theme=dark] :is(input:not([type=radio]),select,textarea):focus{outline-color:#69b49b44}
 [data-theme=dark] .writer trix-toolbar .trix-button--icon:before{filter:invert(1)}
 [data-theme=dark] .writer trix-toolbar :is(.trix-button-row,.trix-dialog){background:var(--faint)}

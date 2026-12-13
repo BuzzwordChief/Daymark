@@ -27,18 +27,21 @@ const Writing=(()=>{
   }
   // Never reuse a pasted image URL, style or Trix payload. Reconstruct the
   // attachment from this document's own IDs and plain text captions.
-  function renderImage(node,entry,editing){
+  function renderImage(node,entry,mode){
     const id=node.dataset.image;
     if(!/^inline-[a-f0-9-]{32,40}$/.test(id))return '';
     const image=entry.images?.find(i=>i.id===id);
     if(!image||!isImage(image.title))return '';
     const url='/preview/'+id,caption=node.textContent,title=image.title;
-    if(editing){
+    if(mode==='edit'){
       drafts.set(id,{title,url});
       const attrs={imageId:id,url,filename:title,contentType:'image',previewable:true};
       const options=htmlText(JSON.stringify({caption}));
       return `<figure data-trix-attachment="${htmlText(JSON.stringify(attrs))}" data-trix-attributes="${options}"></figure>`;
     }
+    const draft=mode==='preview'&&drafts.get(id);
+    if(draft?.file)return `<figure class="docImage"><img src="${htmlText(draft.url)}" alt="${htmlText(caption||title)}">
+      ${caption?'<figcaption>'+htmlText(caption)+'</figcaption>':''}</figure>`;
     return `<figure class="docImage"><a href="${url}/${encodeURIComponent(title)}" target="_blank" rel="noopener noreferrer">
       <img src="${url}" alt="${htmlText(caption||title)}"></a>${caption?'<figcaption>'+htmlText(caption)+'</figcaption>':''}</figure>`;
   }
@@ -88,16 +91,16 @@ const Writing=(()=>{
     }
     return Array.from(template.content.childNodes,n=>walk(n,0)).join('');
   }
-  function html(entry,key='body',legacy=false,editing=false){
-    if(entry?.rich?.[key])return clean(entry.rich[key],legacy?node=>renderImage(node,entry,editing):null);
+  function html(entry,key='body',legacy=false,mode='read'){
+    if(entry?.rich?.[key])return clean(entry.rich[key],legacy?node=>renderImage(node,entry,mode):null);
     const raw=entry?.[key]||'';
     if(legacy&&raw)return markdown(raw);
     return htmlText(raw).replaceAll('\n','<br>');
   }
   function field(key,label,entry,placeholder='',legacy=false){
     const id='writing-'+(++serial);
-    const value=html(entry,key,legacy,true);
-    const attrs='aria-description="Type @ for projects or # for cards" aria-label="'+htmlText(label||placeholder)+'" placeholder="'+htmlText(placeholder)+'"';
+    const value=html(entry,key,legacy,'edit');
+    const attrs=(legacy?'toolbar="docTools" ':'')+'aria-description="Type @ for projects or # for cards" aria-label="'+htmlText(label||placeholder)+'" placeholder="'+htmlText(placeholder)+'"';
     const control='<input type="hidden" id="'+id+'" value="'+htmlText(value)+'"><trix-editor class="richText" input="'+id+'" '+attrs+'></trix-editor>';
     return '<div class="writer" data-field="'+key+'">'+(label?'<b>'+htmlText(label)+'</b>':'')+'<div class="paper">'+control+'</div></div>';
   }

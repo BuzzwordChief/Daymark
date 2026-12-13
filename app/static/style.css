@@ -221,9 +221,6 @@ input[type=checkbox]{width:17px;height:17px}
 /* Journal, documents and personal pages */
 .reading{max-width:800px;margin:auto}
 .panel{border:1px solid var(--line);background:var(--surface);border-radius:14px;box-shadow:0 1px 4px #24221b08}
-.sheet{padding:24px}
-.sub{margin:28px 0 16px}
-.entry{margin-bottom:15px}
 .prose{white-space:pre-wrap;max-width:100%;color:#393b36;line-height:1.55}
 .documents{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(284px,100%),1fr));gap:18px}
 .documents{margin-top:24px}
@@ -345,7 +342,6 @@ input[type=checkbox]{width:17px;height:17px}
   .boardblock{margin-top:20px;padding-top:15px}
 
   .card{padding:15px}
-  .sheet{padding:17px}
   .between:has(#create){flex-wrap:wrap}
   form{padding:19px;gap:15px}
   .fields{flex-wrap:wrap}
@@ -380,7 +376,6 @@ input[type=checkbox]{width:17px;height:17px}
 .fold svg:first-child{color:var(--spot)}
 .fold svg:last-child:not(:first-child){color:var(--muted)}
 .fold:hover b{color:var(--lane)}
-.lanehead .editLane{margin-left:auto}
 .bubble{font-size:11px;font-style:normal;border-radius:20px;min-width:19px;line-height:19px;text-align:center;background:#ffddce;color:#a43417}
 .lane.folded{border:1px solid var(--edge);background:var(--tint);box-shadow:inset 0 1px 1px #fff9}
 .folded .lanehead{height:100%;padding:0;margin:0}
@@ -422,11 +417,6 @@ summary{cursor:pointer;font-weight:590}
 #pageSheet .properties summary{color:var(--green);font-size:14px}
 .properties .fields{margin-top:13px}
 .compose .properties+footer{padding-top:0!important;border:none}
-.rule>p{margin:9px 0 16px;color:var(--muted)}
-.rule input{max-width:120px}
-.columnLine{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:12px 0}
-.columnLine b{color:var(--lane);font-size:14px;letter-spacing:.02em;overflow-wrap:anywhere}
-.columnLine small{margin:0}
 .filing{align-items:flex-end;flex-wrap:wrap}
 .filing label{flex:1}
 .filing button{height:44px}
@@ -564,7 +554,6 @@ kbd{font:550 12px/1 Inter,sans-serif;letter-spacing:0;border:1px solid #ddded5;c
 .richText pre{white-space:pre-wrap;background:var(--faint);padding:12px;font-size:.88em}
 .readDoc{font-size:17px;line-height:1.65}
 #pageSheet.reader .formTitle{font-size:clamp(23px,3vw,32px);line-height:1.26}
-.reader #editDoc{vertical-align:middle;margin-left:12px;translate:0 -2px}
 #pageSheet.reader .formTitle+small{margin-top:-10px}
 #editarea .writer{max-width:670px;margin:auto}
 #editarea .writer .row{margin-top:0}
@@ -686,15 +675,6 @@ a.btn:hover{border-color:var(--green);color:var(--green)}
 .docImage img,.editor trix-editor .attachment img{max-width:100%;height:auto;margin:auto;border-radius:6px}
 .docImage a{display:block;width:fit-content;margin:auto;cursor:zoom-in}
 .docImage figcaption,.editor .attachment__caption{font-size:14px;color:var(--muted);margin:7px 0 0}
-.documentEditor .writer trix-toolbar .trix-button-group--file-tools{display:flex}
-.documentEditor trix-toolbar .trix-button--icon-attach{color:var(--ink);display:grid;place-items:center;padding:0}
-.documentEditor trix-toolbar .trix-button--icon-attach:before{display:none}
-.documentEditor trix-toolbar .trix-button--icon-attach svg{pointer-events:none}
-@media(max-width:500px){
-  .documentEditor .writer trix-toolbar .trix-button-row{flex-wrap:wrap}
-  .documentEditor .writer trix-toolbar button.trix-button--icon{max-width:none;min-width:30px}
-  .documentEditor .trix-button-group--block-tools{order:1}
-}
 .documentEditor .attachment{display:inline-block;width:100%;margin:12px 0;text-align:center}
 .documentEditor .attachment__name+.attachment__size:before{content:" · "}
 .documentEditor trix-editor.receiving{background:var(--mint);border-radius:8px}
@@ -749,18 +729,6 @@ a.btn:hover{border-color:var(--green);color:var(--green)}
 .step+.step:not(.lifting){border-top:1px solid var(--line)}
 #step{margin:9px 0 0 34px}
 
-/* Check-in schedules and references */
-.routines .sectionhead{flex-wrap:wrap}
-.routineList{display:grid;gap:13px;margin-top:22px}
-.routine{padding:18px 21px;display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
-.routineInfo{min-width:0;overflow-wrap:anywhere}
-.routineInfo small{margin:4px 0 0;font-size:13px}
-.dueText{color:var(--green);font-weight:680}
-.todayDone{margin:23px 0}
-.todayDone summary{font-size:14px}
-.todayDone .single{font-size:14px}
-.question{margin-bottom:9px}
-#frequencyHint{margin-top:-10px}
 #references{position:fixed;z-index:30;background:var(--surface);box-shadow:0 12px 30px #121c1626,0 1px 3px var(--shade);border:1px solid var(--edge);border-radius:13px;padding:6px;width:min(385px,calc(100% - 16px));max-height:min(260px,42vh);overflow-y:auto}
 #references button{width:100%;text-align:left;justify-content:flex-start;padding:9px 10px;font-size:14px}
 #references span,#references small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -774,10 +742,6 @@ a.btn:hover{border-color:var(--green);color:var(--green)}
   .nextUp summary{gap:6px;font-size:13px}
   .nextUp summary em{font-size:11px}
   .nextUp summary span{min-width:0}
-  .routines .actions{gap:14px;flex-wrap:wrap}
-  .routines .sectionhead{justify-content:space-between}
-  .routines .routine{padding:16px}
-  .routines .routine>.row{margin-left:auto}
   .nativePDF{height:68dvh}
 }
 
@@ -871,9 +835,9 @@ button[data-key]{position:relative}
 @media(prefers-reduced-motion:no-preference){
   #popup button:hover svg:first-child{animation:nod .32s ease-out}
   .swatches input:checked::after{animation:tick .2s ease-out}
-  #addScope svg,#addColumn svg,.editLane svg,#editDoc svg{transition:rotate .2s,scale .2s}
+  #addScope svg,#addColumn svg,.editLane svg{transition:rotate .2s,scale .2s}
   #addScope[aria-expanded=true] svg{rotate:45deg}
-  :is(#editDoc,.editLane):hover svg{rotate:-9deg;scale:1.07}
+  .editLane:hover svg{rotate:-9deg;scale:1.07}
   .previewPoint{transition:fill .16s}
   @keyframes nod{35%{rotate:-9deg;scale:1.13}70%{rotate:4deg}}
   @keyframes tick{from{opacity:0;scale:.35}70%{scale:1.15}}
@@ -889,3 +853,46 @@ button[data-key]{position:relative}
 #choices .resultText{display:block;min-width:0}
 #choices .resultDetail{display:block;margin-top:2px;color:var(--muted);font-size:13px;font-weight:445}
 #choices button[aria-selected=true] .resultDetail{color:var(--deep)}
+
+/* Board controls */
+#settings{font-size:13px;font-weight:550;min-height:38px;gap:7px;padding:0 10px;color:var(--muted);border-radius:24px}
+#settings b{font-weight:640}
+#settings:hover,#settings[aria-expanded=true]{background:var(--mint);color:var(--deep)}
+#settings[aria-expanded=true] svg:last-child{rotate:180deg}
+#quickEdit .archiveChoices{display:flex;gap:4px;padding:4px;border-radius:11px;background:var(--faint)}
+.archiveChoices button{flex:1;padding:8px 0;font-size:13px;white-space:nowrap;color:var(--muted)}
+.archiveChoices button[aria-pressed=true]{color:var(--deep);background:var(--surface);box-shadow:0 1px 5px #1436261e}
+.archiveChoices button:hover{color:var(--green)}
+.archivePeriod span{display:flex;align-items:center;gap:9px;font-weight:510;font-size:15px}
+.archivePeriod input{width:93px;font-weight:600}
+.archiveHelp,#affected{font-size:13px;line-height:1.55;color:var(--muted)}
+#affected{font-weight:570;background:var(--mint);padding:10px 12px;border-radius:10px;color:var(--deep)}
+#affected.warn{color:var(--alert);background:color-mix(in srgb,var(--alert) 9%,var(--surface))}
+.board .lanehead:has(.editLane){flex-wrap:nowrap;gap:4px}
+.lane:not(.folded) .editLane{gap:7px;font-size:14px;min-width:0;padding:6px 4px;line-height:1.2}
+.editLane b{font-weight:765;letter-spacing:.015em;text-align:left;overflow-wrap:anywhere}
+.editLane svg:first-child{color:var(--spot)}
+.editLane svg:last-child,.columnGrip{color:var(--muted)}
+.lane:not(.folded) .editLane:hover{background:var(--faint)}
+.editLane:hover b{color:var(--deep)}
+.editLane+.fold{margin-left:auto;min-height:32px;flex-shrink:0;padding:0 6px}
+.editLane+.fold:hover{background:var(--faint)}
+.folded .lanehead:has(.editLane){flex-direction:column}
+.folded .lanehead:has(.editLane) .fold{height:auto;flex:1 1 auto;padding-bottom:0}
+.folded .editLane{margin:0 auto 10px}
+.columnGrip{height:30px;flex:none;cursor:grab;touch-action:none}
+.columnGrip:hover,.columnGrip:focus-visible{background:var(--faint)}
+.lane.movingColumn{opacity:.55}
+.movingColumn .columnGrip{cursor:grabbing}
+.lane.insertBefore{box-shadow:-4px 0 var(--green)}
+.lane.insertAfter{box-shadow:4px 0 var(--green)}
+@media(max-width:670px){
+  #settings span{display:none}
+  #settings{padding-inline:3px;gap:4px}
+  .wide .actions{gap:7px}
+}
+@media(max-width:390px){
+  #settings b{display:none}
+  #settings{width:38px;border:1px solid var(--edge)}
+  #settings svg:last-child{display:none}
+}

@@ -95,7 +95,7 @@ const QuickEdit=(()=>{
       }else if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){
         e.preventDefault();form.requestSubmit();
       }else if(e.key==='Tab'){
-        const first=form.elements.namedItem('name'),last=$('[type=submit]',form);
+        const first=$('input,button,select',form),last=$('[type=submit]',form);
         if((e.target===last&&!e.shiftKey)||(e.target===first&&e.shiftKey)){
           e.preventDefault();(e.shiftKey?last:first).focus();
         }
@@ -113,9 +113,9 @@ const QuickEdit=(()=>{
     init?.(form);
     form.showPopover();
     place();
-    const input=form.elements.namedItem('name');
+    const input=$('input',form);
     input.focus({preventScroll:true});
-    input.select();
+    if(input.type==='text')input.select();
   }
   return {open,close,get active(){return !!current},get dirty(){return !!current?.dirty}};
 })();
@@ -136,39 +136,157 @@ function refreshAfterEdit(selector){
     scrollTo(0,state.y);
   }
   $(selector)?.focus({preventScroll:true});
+  remember();
 }
 
-function editColumn(anchor,col,refreshSettings){
+function editArchive(anchor){
+  const current=project.archiveDays;
+  QuickEdit.open(anchor,{
+    title:'Auto-archive',action:'Save',
+    fields:`<div class="archiveChoices" role="group" aria-label="Inactivity period">
+        ${[0,7,30,90].map(days=>`<button type="button" data-days="${days}">${days?days+' days':'Off'}</button>`).join('')}
+      </div>
+      <label class="archivePeriod">Days without activity
+        <span><input type="number" name="days" min="0" max="3650" required value="${current}" aria-label="Days without activity"> <span class="periodLabel"></span></span>
+      </label>
+      <p class="archiveHelp">Inactive cards move to NOT NOW. Editing, moving, changing priority or checking off a step resets the timer.</p>
+      <output id="affected" aria-live="polite"></output>`,
+    init:form=>{
+      const field=form.elements.days,notice=$('#affected',form);
+      const presets=$$('[data-days]',form);
+      const update=()=>{
+        const days=field.valueAsNumber;
+        $('.periodLabel',form).textContent=days===0?'Off':days===1?'day':'days';
+        for(const b of presets)b.setAttribute('aria-pressed',String(days===+b.dataset.days));
+        const count=days&&!isComplete(project)?project.cards.filter(c=>isOpen(c)&&dayCount(iso(),c.active)>=days).length:0;
+        notice.classList.toggle('warn',count>0);
+        notice.textContent=!field.validity.valid?'Choose a whole number from 0 to 3650.':
+          !days?'Off. Cards stay where you put them.':
+          isComplete(project)?'Auto-archive is paused while this project is complete.':
+          count?`${count} card${count===1?'':'s'} will move to NOT NOW when you save.`:'No cards will move when you save.';
+      };
+      field.oninput=update;
+      for(const b of presets)b.onclick=()=>{
+        field.value=b.dataset.days;
+        field.dispatchEvent(new Event('input',{bubbles:true}));
+      };
+      update();
+    },
+    submit:async({days},fail)=>{
+      if(+days===current)return QuickEdit.close(true);
+      const play=boardMotion();
+      if(!await commit(()=>project.archiveDays=+days,{onError:fail}))return;
+      QuickEdit.close();
+      refreshAfterEdit('#settings');
+      play();
+      toast(+days?'Auto-archive updated':'Auto-archive off');
+    }
+  });
+}
+
+function positionColumn(col,index){
+  const list=project.columns;
+  const before=list.indexOf(col);
+  if(before!==-1)list.splice(before,1);
+  list.splice(index,0,col);
+}
+
+function bindColumnMove(lane,col){
+  const handle=$('.columnGrip',lane);
+  const position=project.columns.indexOf(col);
+  async function move(to){
+    if(busy||to===position||to<0||to>=project.columns.length)return;
+    const play=boardMotion();
+    if(!await commit(()=>positionColumn(col,to)))return;
+    const target='[data-lane="'+col.id+'"] .columnGrip';
+    refreshAfterEdit(target);
+    play();
+    $(target)?.scrollIntoView({block:'nearest',inline:'nearest'});
+    toast('Column moved');
+  }
+  handle.onclick=()=>editColumn(handle,col);
+  handle.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight'].includes(e.key)||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    e.preventDefault();
+    move(position+(e.key==='ArrowRight'?1:-1));
+  };
+  handle.onpointerdown=e=>{
+    if(e.button!==0||busy)return;
+    const start=e.clientX,board=lane.closest('.board');
+    const lanes=project.columns.map(c=>$('[data-lane="'+c.id+'"]',board));
+    let active=false,target=position,frame,x=start;
+    function destination(){
+      const index=lanes.findIndex(el=>el.getBoundingClientRect().right+8>x);
+      return index===-1?lanes.length-1:index;
+    }
+    function update(){
+      if(!handle.isConnected)return;
+      const {left,right}=board.getBoundingClientRect();
+      if(x<left+32)board.scrollLeft-=12;
+      if(x>right-32)board.scrollLeft+=12;
+      target=destination();
+      lanes.forEach((el,i)=>{
+        el.classList.toggle('insertBefore',i===target&&i<position);
+        el.classList.toggle('insertAfter',i===target&&i>position);
+      });
+      frame=requestAnimationFrame(update);
+    }
+    function finish(event){
+      cancelAnimationFrame(frame);
+      handle.onpointermove=handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=null;
+      lanes.forEach(el=>el.classList.remove('movingColumn','insertBefore','insertAfter'));
+      if(!active)return;
+      // A synthesized click after dragging must not open the editor.
+      handle.onclick=null;
+      setTimeout(()=>handle.onclick=()=>editColumn(handle,col),0);
+      if(event.type==='pointerup'){
+        x=event.clientX;
+        move(destination());
+      }
+    }
+    handle.setPointerCapture(e.pointerId);
+    handle.onpointermove=ev=>{
+      x=ev.clientX;
+      if(active||Math.abs(x-start)<5)return;
+      active=true;
+      lane.classList.add('movingColumn');
+      update();
+    };
+    handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=finish;
+  };
+}
+
+function editColumn(anchor,col){
+  const others=project.columns.filter(c=>c!==col);
+  const position=col?project.columns.indexOf(col):others.length;
+  const places=['Maybe?',...others.map(c=>c.name)].map((name,i)=>[i,'After '+name]);
   const colors=['doing','waiting','coral','todo','done','later'];
   const labels=['Amber','Violet','Coral','Blue','Green','Ochre'];
   const index=colors.indexOf(col?.color||'doing');
   const columnId=col?.id??Math.max(3,...project.columns.map(c=>c.id))+1;
   async function apply(change,message,fail){
-    const play=refreshSettings?null:boardMotion();
+    const play=boardMotion();
     if(!await commit(change,{onError:fail}))return;
     QuickEdit.close();
-    if(refreshSettings)refreshSettings();
-    else{
-      refreshAfterEdit(col&&project.columns.some(c=>c.id===col.id)?`[data-lane="${col.id}"] .editLane`:'#addColumn');
-      play();
-      if(!col)$('[data-lane="'+columnId+'"] .lanehead')?.scrollIntoView({
-        block:'nearest',inline:'nearest',behavior:reduced()?'instant':'smooth'
-      });
-    }
+    const updated=project.columns.some(c=>c.id===columnId);
+    refreshAfterEdit(col&&updated?`[data-lane="${col.id}"] .editLane`:'#addColumn');
+    play();
+    if(updated)$('[data-lane="'+columnId+'"] .lanehead')?.scrollIntoView({
+      block:'nearest',inline:'nearest',behavior:reduced()?'instant':'smooth'
+    });
     toast(message);
   }
   QuickEdit.open(anchor,{
     title:col?'Edit column':'Add column',action:col?'Save changes':'Add column',
     fields:field('name','Column name',col?.name,'required maxlength="32" autocomplete="off" placeholder="In progress"')+
-      colorChoices(colors.map(()=> 'var(--spot)'),labels,index),
+      colorChoices(colors.map(()=> 'var(--spot)'),labels,index)+(others.length?select('position','Position',places,position):''),
     init:form=>$$('.swatches input',form).forEach((el,i)=>el.classList.add(colors[i])),
-    submit:({name,color},fail)=>{
+    submit:({name,color,position=0},fail)=>{
       name=name.trim();
       if(!name||columns(project).some(c=>c!==col&&c.name.toLowerCase()===name.toLowerCase()))return fail('Choose a unique column name.');
       const values={name,color:colors[+color]};
       return apply(()=>{
-        if(col)Object.assign(col,values);
-        else project.columns.push({...values,id:columnId});
+        positionColumn(col?Object.assign(col,values):{...values,id:columnId},+position);
       },col?'Column updated':'Column added',fail);
     },
     remove:col&&function(fail){
@@ -176,7 +294,8 @@ function editColumn(anchor,col,refreshSettings){
       return apply(()=>{
         project.cards.filter(c=>c.lane===col.id).forEach(c=>transition(c,MAYBE));
         project.columns=project.columns.filter(c=>c!==col);
-        folded.delete(project.id);
+        folded.get(project.id)?.delete(col.id);
+        filteredView?.collapsed.delete(col.id);
       },'Column removed',fail);
     }
   });

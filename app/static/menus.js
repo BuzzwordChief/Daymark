@@ -58,10 +58,11 @@ function closeJump(restore=false){
 }
 function drawKeys(){
   const keys=[
-    ['J','Search or jump'],['Shift H','All projects'],
+    ['J','Search or jump'],['Shift H','All projects'],['Shift I','My check-ins'],
     ['N','Use the + button on this page'],['C','Open the full card editor in a project'],
     ['G','Toggle a Golden Ticket'],['P','Pin or unpin the current card'],
     ['D','Finish the current card'],['E','Edit the current card'],
+    ['Ctrl / ⌘ Alt 1','Toggle a document heading'],['Ctrl / ⌘ Shift X','Strike through document text'],
     ['Esc','Go back or close the menu'],['Ctrl / ⌘ Enter','Save the current form'],['?','Show keyboard shortcuts']
   ];
   pageForm('Keyboard shortcuts',keys.map(([key,description])=>`<div class="between"><span>${description}</span><kbd>${key}</kbd></div>`).join(''));
@@ -149,7 +150,6 @@ function toggleJump(event){
     </div>`:''}
     <div id="choices" role="listbox" aria-label="Destinations and actions"></div>
     <div class="jumpHint">
-      ${page<4&&!$('#settings')?`<button id="jumpSettings">${icon('settings',16)}Board settings</button>`:''}
       ${page!==6?`<button id="jumpNew">${icon('plus',17)}New project</button>`:''}
       <button id="jumpKeys">${icon('keyboard',18)}<span>Shortcuts</span></button>
     </div>`;
@@ -197,13 +197,14 @@ function toggleJump(event){
     }
     if(q)add('Workspace','All projects','home',()=>go(6),'Shift H');
     if(page!==5)add('Workspace','My day','sun',()=>go(5));
-    if(page!==4||view)add('Workspace',pages[4],'Check-ins',()=>go(4),'','global personal check-ins');
+    if(q&&(page!==4||view))add('Workspace',pages[4],'Check-ins',()=>go(4),'Shift I','global personal check-ins');
     if(page!==7&&db.projects.some(isComplete))add('Workspace','Completed projects','done',()=>go(7));
     if(q){
       add('Actions','New project','plus',()=>projectForm(true));
       if(page<4){
         add('Actions','Edit project','pencil',()=>projectForm(false),project.name);
-        add('Actions','Board settings','settings',boardSettings,project.name);
+        add('Actions','Auto-archive','archive',()=>boardAction('#settings'),project.name,'board settings inactivity');
+        add('Actions','Add column','columnPlus',()=>boardAction('#addColumn'),project.name,'new column');
       }
       add('Actions','Keyboard shortcuts','help',showKeys,'?');
     }
@@ -248,7 +249,7 @@ function toggleJump(event){
       const detail=resultDetail(v,terms,local);
       const hint=v.item?(v.day?when(v.day):''):
         v.group==='Projects'&&states.includes(v.hint)?compactStatus(v.hint):
-        ['C','Shift H','?'].includes(v.hint)?`<kbd>${v.hint}</kbd>`:esc(v.hint);
+        ['C','Shift H','Shift I','?'].includes(v.hint)?`<kbd>${v.hint}</kbd>`:esc(v.hint);
       html+=`<button role="option" tabindex="-1" class="${v.kind==='star'?'favorite':''}" aria-selected="${i===selected}" id="choice${i}">
         ${icon(v.kind)}<span class="resultText">${esc(v.title)}${detail?`<span class="resultDetail">${esc(detail)}</span>`:''}</span>
         ${hint?`<small>${hint}</small>`:''}</button>`;
@@ -290,8 +291,7 @@ function toggleJump(event){
     }
   };
   $('#escape').onclick=()=>closeJump(true);
-  for(const [id,run] of [['jumpSettings',boardSettings],
-    ['jumpNew',()=>projectForm(true)],['jumpKeys',showKeys]]){
+  for(const [id,run] of [['jumpNew',()=>projectForm(true)],['jumpKeys',showKeys]]){
     const button=$('#'+id,jump);
     if(button)button.onclick=()=>{closeJump();run()};
   }

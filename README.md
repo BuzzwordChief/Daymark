@@ -22,14 +22,17 @@ On macOS or Linux, use `python3.13 Daymark.pyz`. Daymark opens your browser auto
 - With a project tab focused, use **←/→** and **Enter** to change views. Hold **Shift** to see shortcuts.
 - **My day** puts overdue cards and check-ins first. Filter by task or project, click a card’s circle to finish it, and use **Undo** to put it back in its original column.
 - Click **+** beside the hill chart to add a scope. Choose a color, then drag the dot on the small hill or use the arrow keys. The pencil beside the chart starts a draft for multiple changes and a note. **Save update** saves them together.
-- Use the board’s column button to add a column, or its pencil to rename or recolor it. **Esc** dismisses the popup without changing the board.
+- Click the board’s column button to add a column. Click a custom column’s name to rename, recolor, reposition or remove it. To change the order directly, drag its grip or focus the grip and press **←/→**. **Esc** closes the popup without saving.
+- Click **Auto-archive** on the board to choose how many days an inactive card stays open. Check how many cards will move to **NOT NOW** before saving, or choose **Off**.
 - **Coming up** shows due cards and check-ins for the next seven days, including overdue items. On a project, expand the row above the hill chart to see its schedule.
 - Click a card’s ticket or press **G** to move it to the gold group at the top of its column. Press **P** on a card to pin it.
 - Hover over **Pinned** to spread the stack, or tap it to keep it open. Use **↑/↓** to move between pins, **Enter** to open a card and **Esc** to close the stack.
 - Paste several lines into a checklist step to turn them into separate steps. Bullets and numbering are stripped, and checked boxes such as `[x]` stay checked. **Enter** adds a step. Drag a grip or press **Alt+↑/↓** to reorder.
 - In rich text, type **@** for a project or **#** for a card. Select a match with the arrow keys and **Enter**.
-- Open **My check-ins** from All projects for a personal journal across projects. **Check-ins** inside a project has its own questions and answers. The gear edits questions and frequency. Personal check-ins start on weekdays and project check-ins start on demand.
+- Click the blue notebook **My check-ins** in the top bar or press **Shift+I** for your personal journal across projects. The orange **Check-ins** tab inside a project keeps its questions and answers separate.
+- Click **Answer** to write a response, the calendar to edit the questions and schedule, or **+** to create a check-in. Personal check-ins start on weekdays and project check-ins start on demand.
 - In **Docs**, open a PDF or image to preview it. Use the arrow to open the original in a new tab or the download icon to save a copy.
+- In a document, use the eye and pen switch to preview or edit your draft. The curved arrow undoes an edit. The checkmark or **Ctrl+Enter** saves. Use **Ctrl+Alt+1** for a heading and **Ctrl+Shift+X** for strikethrough. On Mac use **⌘** in place of **Ctrl**.
 - Drop or paste images directly into a document as you write. They’re saved with the document, up to 25 MiB of new images per save. Click an image while editing to caption or remove it.
 - Use the sun or moon in the header to change the theme.
 

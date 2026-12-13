@@ -136,7 +136,6 @@ const Home=(()=>{
         <div class="homeActions">
           <button id="newproject" data-key="N" aria-label="New project">${icon('plus',21)}<span>New project</span></button>
           <button id="day" aria-label="My day">${icon('date',19)}<span>My day</span></button>
-          <button id="global" aria-label="${pages[4]}">${icon('Check-ins',20)}<span>${pages[4]}</span></button>
         </div>
         ${control('keys','Keyboard shortcuts','keyboard','icon','?')}
       </section>
@@ -162,7 +161,6 @@ const Home=(()=>{
     $('#newproject').onclick=()=>projectForm(true);
     if(count)$('#completedProjects').onclick=()=>go(7);
     $('#day').onclick=()=>go(5);
-    $('#global').onclick=()=>go(4);
     $('#keys').onclick=showKeys;
     $('#expandGrid').onclick=()=>{
       setGrid(!main.classList.contains('expanded'));

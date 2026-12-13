@@ -1,0 +1,67 @@
+/* One compact toolbar follows the page while reading, editing or previewing. */
+#pageSheet:is(.documentEditor,.reader) form{max-width:780px}
+.documentEditor form>.formTitle{display:none}
+.docDock{
+  --blue:#386fbd;--bar:#e4f0ff;--divide:var(--surface);--tool:32px;
+  position:sticky;top:10px;z-index:5;isolation:isolate;
+  display:flex;align-items:center;justify-self:center;gap:6px;max-width:100%;
+  width:fit-content;padding:6px 11px;background:var(--bar);color:#101820;border-radius:28px;
+  box-shadow:0 0 0 3px var(--surface);margin-bottom:4px
+}
+[data-theme=dark] .docDock{--bar:#283e58;--blue:#6ba5ef;color:#eef6ff}
+[data-theme=dark] #docTools .trix-button--icon:before{filter:invert(1)}
+.docDock button{color:inherit;flex:none}
+#editDoc{height:var(--tool);gap:8px;padding:0 6px;border-radius:24px}
+#editDoc span{position:relative;width:38px;height:22px;border-radius:26px;background:#788ba2}
+#editDoc span:before{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #16253828}
+#editDoc[aria-checked=true] span{background:var(--blue)}
+#editDoc[aria-checked=true] span:before{translate:16px 0}
+#editDoc:hover span{box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 16%,transparent)}
+#docTools,.docFormats,#docTools .trix-button-row{display:flex;align-items:center;overflow:visible}
+#docTools .trix-button-group,#docTools .trix-button-group-spacer{display:none}
+#docTools .docFormats{border-inline:2px solid var(--divide);padding-inline:7px;margin-right:6px;gap:1px}
+#docTools .trix-button--icon,#saveDocument{
+  height:var(--tool);width:var(--tool);max-width:none;margin:0;padding:0;display:grid;place-items:center;
+  border:0;border-radius:50%;color:inherit;box-shadow:none;background:transparent
+}
+#docTools .trix-button--icon:before{inset:0;opacity:1;background-size:19px}
+#docTools :is(.trix-button--icon-attach,[data-trix-action=undo],[data-trix-action=redo]):before{display:none}
+#docTools .trix-button--icon svg{pointer-events:none}
+#docTools .trix-button--icon:focus-visible,#saveDocument:focus-visible{outline:2px solid var(--blue);outline-offset:0}
+#docTools .trix-button--icon:is(:hover,.trix-active),#saveDocument:hover{background:color-mix(in srgb,var(--blue) 20%,var(--bar))}
+#docTools [data-trix-action=redo]:disabled{display:none}
+#docTools [data-trix-action=redo] svg{scale:-1 1}
+#docTools [data-trix-action=undo]:disabled{opacity:.42}
+#docTools .trix-dialogs{position:absolute;inset:100% 0 auto}
+#docTools .trix-dialog{background:var(--surface);border:1px solid var(--edge);color:var(--ink);border-radius:14px;box-shadow:0 6px 24px #172f2126;top:calc(100% + 6px);padding:11px;width:100%;margin:0}
+#docTools .trix-dialog .trix-button-group{display:flex;border:none;margin:0 0 0 auto}
+#docTools .trix-dialog input{background:var(--surface);color:var(--ink);min-width:0;font-size:14px;border:1px solid var(--line);border-radius:8px}
+#docTools .trix-dialog .trix-button{margin:0 0 0 4px;box-shadow:none}
+#saveDocument svg{stroke-width:3}
+#saveDocument:hover{color:var(--deep)}
+#pageSheet.documentEditor .draftTitle{font-size:clamp(23px,3vw,32px);overflow-wrap:anywhere}
+.draftPaper .readDoc{margin-top:17px}
+.previewing :is(#docTools,.writer,.refHint,form>label,footer){display:none}
+.previewing #saveDocument{border-left:2px solid var(--divide);border-radius:0 20px 20px 0;padding-left:4px}
+@media(prefers-reduced-motion:no-preference){
+  #editDoc span{transition:background .18s,box-shadow .18s}
+  #editDoc span:before{transition:translate .22s cubic-bezier(.15,.83,.3,1.3)}
+  #saveDocument:hover svg{scale:1.13}
+}
+@media(max-width:620px){
+  .docDock{--tool:30px;gap:2px;padding:6px 8px}
+  #docTools .docFormats{padding-inline:4px;margin-right:2px}
+  #editDoc{padding-inline:3px;gap:6px}
+}
+@media(max-width:555px){
+  .documentEditor:not(.previewing) .docDock{border-radius:20px;display:grid;grid-template-columns:1fr auto;justify-items:center;gap:3px 4px}
+  #docTools,#docTools .trix-button-row{display:contents}
+  #docTools .docFormats{grid-row:2;grid-column:1/-1;border:0;border-top:2px solid var(--divide);margin:0;padding:4px 0 0}
+  #editDoc{grid-area:1/1;justify-self:start}
+  #saveDocument{grid-area:1/2}
+  #docTools [data-trix-action=undo]{grid-area:1/1;justify-self:end}
+  #docTools [data-trix-action=redo]{grid-area:1/1;justify-self:end;translate:-32px 0}
+  #docTools .trix-dialog__link-fields{flex-wrap:wrap;row-gap:6px}
+  #docTools .trix-dialog input[type=url]{flex-basis:100%;margin:0}
+}
+@media(max-width:350px){.docDock{--tool:28px;padding-inline:5px}}

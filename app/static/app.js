@@ -8,6 +8,8 @@ const shape = {
 
   download:'<path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/>',
   Board:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18M15 3v18"/>',
+  grip:'<path d="M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1" stroke-width="3.6"/>',
+  archive:'<path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9M9 13h6"/><rect x="2" y="4" width="20" height="5" rx="1.5"/>',
   'Hill chart':'<path d="M2 19c4 0 5-14 10-14s6 14 10 14M12 9v1m0 3v1m0 3v2"/>',
   'Check-ins':'<path d="M20 11a8.6 8.6 0 0 1-9 9 10 10 0 0 1-4-.8L3 21l1.2-4.9A9 9 0 1 1 20 11Z"/><path d="m8 11 2.5 2.5L15 9"/>',
   Docs:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 12h8M8 16h6"/>',
@@ -106,41 +108,6 @@ async function toggleGold(id){
   if(card.golden)btn?.scrollIntoView({block:'nearest'});
   motion(btn,[{rotate:'-16deg',scale:1.55},{rotate:'7deg',scale:1.08,offset:.7},{rotate:'0deg',scale:1}],330);
   toast(card.golden?'Golden Ticket added':'Golden Ticket removed');
-}
-function drawSettings(){
-  const days=project.archiveDays;
-  pageForm('Board settings',`
-    <div class="rule"><h3>Auto-archive</h3>
-      <p>Move inactive cards to NOT NOW after this many days. Edits, checklist changes, priority changes and moves restart the clock.</p>
-      ${field('days','Days without activity',days,'type="number" min="0" max="3650" required')}
-      <p id="affected"></p></div>
-    <div class="rule">
-      <div class="between"><h3>Columns</h3>
-        <button id="newColumn" class="link" type="button" aria-haspopup="dialog">${icon('plus',16)}Add column</button></div>
-      <small>Changes to columns are saved immediately.</small>
-      <div id="columnList"></div>
-    </div>`,
-    v=>save(()=>project.archiveDays=+v.days,'Board settings saved'),'Save settings');
-  const n=$('[name=days]');
-  const warn=()=>{
-    const days=n.valueAsNumber, notice=$('#affected');
-    if(!n.validity.valid)return notice.textContent='Enter a whole number from 0 to 3650.';
-    if(days===0)return notice.textContent='Auto-archive is off.';
-    const count=project.cards.filter(c=>isOpen(c)&&dayCount(iso(),c.active)>=days).length;
-    notice.textContent=count?`${count} card${count===1?'':'s'} will move to NOT NOW when you save.`:'No cards will move yet. Enter 0 to switch off.';
-  };
-  n.oninput=warn;warn();
-  function list(focusId){
-    $('#columnList').innerHTML=columns(project).map(c=>`<div class="columnLine ${c.color}"><b>${esc(c.name.toUpperCase())}</b>
-      ${c.id>0&&c.id!==DONE?`<button class="link" type="button" aria-haspopup="dialog" data-edit="${c.id}">${icon('pencil',14)}Edit</button>`:'<small>Default</small>'}</div>`).join('');
-    for(const button of $$('[data-edit]')){
-      const col=project.columns.find(c=>c.id===+button.dataset.edit);
-      button.onclick=()=>editColumn(button,col,()=>list(col.id));
-    }
-    if(focusId!==undefined)($('[data-edit="'+focusId+'"]')||$('#newColumn')).focus({preventScroll:true});
-  }
-  $('#newColumn').onclick=e=>editColumn(e.currentTarget,null,()=>list(null));
-  list();
 }
 const labels = ['Design','Research','Content','Development','Feedback','Planning'];
 const states = ['On track','At risk','Off track','On hold','Complete'];
@@ -318,7 +285,7 @@ async function setProjectStatus(status){
   $('#status').focus({preventScroll:true});
   toast(isComplete(p)?'Moved to Completed projects':reopening?'Project reopened':'Status updated');
 }
-function render(day){
+function render(day,journal){
   closeMenu();
   QuickEdit.close();
   chartObserver?.disconnect();
@@ -329,13 +296,14 @@ function render(day){
   $('header').innerHTML=`<div class="topbar">
     ${home?'':`<button id="home" aria-label="All projects" data-hint="All projects" data-key="Shift H">${icon('home',18)}<span>All projects</span></button>`}
     <button id="launcher" aria-haspopup="dialog" aria-expanded="false" aria-controls="jump" aria-label="Daymark quick menu" data-hint="Search or jump" data-key="J">
-      <img src="mark.svg" width="36" alt="">Daymark${icon('down',17)}
+      <img src="mark.svg" width="36" alt=""><span>Daymark</span>${icon('down',17)}
     </button>
-    <div class="tools">${page<4?control('search','Search this project','search','icon'):''}
+    <div class="tools">${Checkins.shortcut()}${page<4?control('search','Search this project','search','icon'):''}
     <button id="theme" class="icon" type="button"></button></div></div>`;
   applyTheme();
   $('#theme').onclick=switchTheme;
   $('#launcher').onclick=toggleJump;
+  $('#global').onclick=()=>{if(page!==4||view)go(4)};
   if(!home)$('#home').onclick=()=>go(6);
   if(page<4){
     $('#search').setAttribute('aria-controls','jump');
@@ -346,7 +314,7 @@ function render(day){
     <button id="status"></button>
     <h1><button id="editProject" data-hint="Edit project details" aria-label="Edit project ${esc(project.name)}">${esc(project.name)}</button></h1>
     <nav aria-label="Project">${[1,0,2,3].map(i=>`<button data-go="${i}">${toolIcon(i)}${pages[i]}</button>`).join('')}</nav>
-  </div><div class="content"></div>`:`${home?'':`<div class="personalhead"><h1>${pages[page]}</h1></div>`}<div class="content"></div>`;
+  </div><div class="content"></div>`:`${home||page===4?'':`<div class="personalhead"><h1>${pages[page]}</h1></div>`}<div class="content"></div>`;
   if(page<4){
     $('#editProject').disabled=view?.kind==='rename';
     $('#editProject').onclick=()=>projectForm(false);
@@ -367,7 +335,7 @@ function render(day){
   });
   animateProjectTab(previousTab);
   if(!view||view.kind==='chart-update'){
-    const screens={0:board,1:overview,2:Checkins.renderPage,3:docs,4:Checkins.renderPage,5:el=>myDay(el,day?.filter,day?.done),6:Home.render,7:Home.renderCompleted};
+    const screens={0:board,1:overview,2:el=>Checkins.renderPage(el,journal),3:docs,4:el=>Checkins.renderPage(el,journal),5:el=>myDay(el,day?.filter,day?.done),6:Home.render,7:Home.renderCompleted};
     screens[page]($('.content'));
   }
   drawPins();
@@ -406,18 +374,18 @@ function upcoming(single){
       const day=due||next;
       if(day&&day<=iso(6))rows.push({
         day,title:s.title,subtitle:p===db?pages[4]:p.name+' · Check-in',
-        check:true,open:()=>due?Checkins.open(p,null,s):go(p===db?4:2,p===db?project:p)
+        check:true,personal:p===db,open:()=>due?Checkins.open(p,null,s):go(p===db?4:2,p===db?project:p)
       });
     }
   }
   return rows.sort((a,b)=>a.day.localeCompare(b.day)||Number(!!b.gold)-Number(!!a.gold)||Number(!!b.check)-Number(!!a.check));
 }
 function agendaHTML(rows,home=false){
-  return rows.map(({day,title,subtitle,gold,check},i)=>`
+  return rows.map(({day,title,subtitle,gold,check,personal},i)=>`
     <button class="agendaRow ${gold?'agendaGold':''}" data-row="${i}">
       <span class="agendaDate ${day<=iso()?'now':''}">${day<iso()?'Overdue':when(day)}</span>
       <span class="agendaText"><b>${esc(title)}</b><small>${esc(subtitle)}${day<iso()?' · '+date(day):''}</small></span>
-      ${gold?icon('ticket',19):check?toolIcon(2,19):home?toolIcon(0,19):icon('lean',15)}
+      ${gold?icon('ticket',19):personal?Checkins.notebook(20):check?toolIcon(2,19):home?toolIcon(0,19):icon('lean',15)}
     </button>`).join('');
 }
 function bindAgenda(el,rows){
@@ -450,7 +418,7 @@ document.addEventListener('keydown',e=>{
   if((e.metaKey||e.ctrlKey)&&key==='enter'&&!e.altKey){
     if(sheet.open||editHills)e.preventDefault();
     if(e.repeat||busy)return;
-    const submit=sheet.editable?$('footer button[type=submit]',sheet):
+    const submit=sheet.editable?$('button[type=submit]',sheet):
       view?.kind==='chart-update'?$('#saveChart'):null;
     submit?.click();
     return;
@@ -460,6 +428,7 @@ document.addEventListener('keydown',e=>{
     e.preventDefault();toggleJump();return;
   }
   if(e.ctrlKey||e.metaKey||e.repeat)return;
+  if(key==='i'&&e.shiftKey){e.preventDefault();return $('#global').click()}
   if(key==='h'&&e.shiftKey){e.preventDefault();return go(6)}
   if(key==='n'&&!sheet.open){
     const create=$('#newproject,#newSchedule,#create');
@@ -495,11 +464,6 @@ sheet.oninput=markDirty;
 sheet.addEventListener('trix-initialize',({target})=>{
   if(!sheet.matches('.documentEditor'))return;
   target.initialMarkup=Writing.documentMarkup(target);
-  const attach=$('[data-trix-action="attachFiles"]',sheet);
-  attach.removeAttribute('title');
-  attach.setAttribute('aria-label','Insert image');
-  attach.dataset.hint='Insert image';
-  attach.innerHTML=icon('image',17);
 });
 sheet.addEventListener('trix-change',({target})=>{
   if(sheet.dirty||!sheet.editable)return;
@@ -612,11 +576,16 @@ function cardHTML(c) {
 }
 let dragged;
 // Keep the trigger, input and current selection mounted while results change.
+function archiveLabel(){
+  const days=project.archiveDays;
+  return days?days+(days===1?' day':' days'):'Off';
+}
 function mountBoard(el,full){
   el.innerHTML=`<div class="between sectionhead">
     <div class="heading"><h2>Board</h2><span>${project.cards.filter(isOpen).length} open</span></div>
     <div class="actions">${full?`
-      ${control('settings','Board settings · '+(project.archiveDays?'Auto-archive after '+project.archiveDays+' days':'Auto-archive off'),'settings')}
+      <button id="settings" aria-haspopup="dialog" aria-expanded="false" aria-label="Auto-archive settings" data-hint="Auto-archive · ${archiveLabel()}">
+        ${icon('archive',18)}<span>Auto-archive</span><b>${archiveLabel()}</b>${icon('down',15)}</button>
       ${control('filter','Filter cards','filter')}
       ${control('addColumn','Add column','columnPlus')}`:control('fullboard','Open board','expand')}</div>
     </div><div class="boardResults"></div>`;
@@ -624,7 +593,7 @@ function mountBoard(el,full){
     $('#fullboard').onclick=()=>go(0);
     return;
   }
-  $('#settings').onclick=boardSettings;
+  $('#settings').onclick=e=>editArchive(e.currentTarget);
   $('#addColumn').onclick=e=>editColumn(e.currentTarget);
   const button=$('#filter');
   const choices=[...new Set(project.cards.map(c=>c.label).filter(Boolean))].sort();
@@ -724,12 +693,19 @@ function board(el) {
       const cards=visible.filter(c=>c.lane===id).sort((a,b)=>Number(!!b.golden)-Number(!!a.golden));
       const near=cards.filter(c=>remaining(c)<=3).length;
       const folded=closed.has(id);
-      const head=`${icon(laneIcon(id),18)}<b>${esc(name.toUpperCase())}</b><span>${cards.length}</span>${near?`<i class="bubble" title="${near} nearing auto-archive">${near}</i>`:''}`;
+      const custom=id>0&&id!==DONE,editable=custom&&!folded;
+      const title=esc(name.toUpperCase());
+      const head=`${editable?'':icon(laneIcon(id),18)+'<b>'+title+'</b>'}<span>${cards.length}</span>${near?`<i class="bubble" title="${near} nearing auto-archive">${near}</i>`:''}`;
       return `<section class="lane ${color} ${folded?'folded':''}" data-lane="${id}">
         <div class="lanehead">
-          <button class="fold" aria-expanded="${!folded}" title="${folded?'Expand':'Collapse'} ${esc(name)}">${head}${icon(folded?'expand':'down',15)}</button>
+          ${editable?`
+            ${project.columns.length>1?`<button class="columnGrip" aria-label="Move ${esc(name)}" data-hint="Drag to move, or use ← and →">${icon('grip',16)}</button>`:''}
+            <button class="editLane" aria-label="Edit ${esc(name)} column" data-hint="Edit column" aria-haspopup="dialog">
+              ${icon(laneIcon(id),17)}<b>${title}</b>${icon('pencil',14)}
+            </button>`:''}
+          <button class="fold" aria-label="${folded?'Expand':'Collapse'} ${esc(name)}" aria-expanded="${!folded}" title="${folded?'Expand':'Collapse'} ${esc(name)}">${head}${icon(folded?'expand':'down',15)}</button>
           ${!folded&&id===MAYBE?control('create','Add a card','plus','add','N'):''}
-          ${!folded&&id>0&&id!==DONE?`<button class="editLane icon" aria-label="Edit column" aria-haspopup="dialog" data-hint="Edit column">${icon('pencil',16)}</button>`:''}
+          ${folded&&custom?`<button class="editLane icon" aria-label="Edit ${esc(name)} column" aria-haspopup="dialog" data-hint="Edit column">${icon('pencil',15)}</button>`:''}
         </div>
         ${folded?'':`<div class="stack">${(full?cards:cards.slice(0,3)).map(cardHTML).join('')}</div>${!full&&cards.length>3?`<button class="link seeMore">See all ${cards.length} cards ${icon('arrow',15)}</button>`:''}${!cards.length?`<p class="laneHint">${active.length?'No matches here.':id===MAYBE?'New cards start here.':id===NOT_NOW?'Set cards aside here.':id===DONE?'Drop finished cards here.':'Drag a card here.'}</p>`:''}`}
       </section>`;
@@ -756,9 +732,14 @@ function board(el) {
       else if(cols.length-closed.size>1)closed.add(i);
       else closed.clear();
       board(el);
+      remember();
       play();
     };
-    if($('.editLane',lane))$('.editLane',lane).onclick=e=>editColumn(e.currentTarget,project.columns.find(c=>c.id===i));
+    if($('.editLane',lane)){
+      const col=project.columns.find(c=>c.id===i);
+      $('.editLane',lane).onclick=e=>editColumn(e.currentTarget,col);
+      if($('.columnGrip',lane))bindColumnMove(lane,col);
+    }
     lane.ondragover=e=>{
       if(!dragged)return;
       e.preventDefault();e.dataTransfer.dropEffect='move';
@@ -1028,7 +1009,7 @@ function overview(el){
     editHills??=structuredClone(scopes);
     main.classList.add('editing');
     drawPins();
-    $('#launcher').disabled=$('#search').disabled=$('#status').disabled=$('#editProject').disabled=true;
+    $('#global').disabled=$('#launcher').disabled=$('#search').disabled=$('#status').disabled=$('#editProject').disabled=true;
     $('.hillblock .actions').innerHTML=`<button class="btn" id="cancelChart">Cancel</button>
       <button id="saveChart" class="primary" data-key="Ctrl / ⌘ Enter">${icon('check',16)}Save update</button>`;
     $('#editarea').hidden=false;
@@ -1238,17 +1219,18 @@ function drawDocument(doc,edit=false){
       <div class="richText readDoc">${Writing.html(doc,'body',true)}</div>
       ${links.map(c=>`<button class="single docLink" type="button">${icon('Board')}#${c.id} · ${esc(c.title)}</button>`).join('')}`,
       null,'','','reader');
-    $('.formTitle',sheet).insertAdjacentHTML('beforeend',control('editDoc','Edit document','pencil'));
-    $('#editDoc').onclick=()=>docForm(doc,true);
+    DocumentBar.reader(doc);
     $$('.docLink').forEach((el,i)=>el.onclick=()=>viewCard(links[i]));
     return;
   }
-  pageForm(doc?'Edit document':'New document',field('title','',doc?.title,required+' placeholder="Untitled document" aria-label="Document title"')+
+  pageForm(doc?'Edit document':'New document',DocumentBar.bar(true)+'<div class="draftPaper" hidden></div>'+
+    field('title','',doc?.title,required+' placeholder="Untitled document" aria-label="Document title"')+
     Writing.field('body','',doc,'Start writing or drop an image…',true),
     v=>save(()=>{
       if(doc)project.docs=project.docs.filter(d=>d!==doc);
       project.docs.unshift({...v,title:v.title.trim(),id:doc?.id||uid(),date:iso(),modified:Date.now()});
     },'Document saved',{body:Writing.uploads(v.images)}),'Save document',doc?removeButton():'','editor documentEditor');
+  DocumentBar.bind();
   const editor=$('trix-editor',sheet);
   // Focus the editor before Trix handles the click. Otherwise focus moving
   // from the title immediately dismisses the attachment controls.

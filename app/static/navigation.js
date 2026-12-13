@@ -6,7 +6,7 @@ const slugs={0:'board',1:'overview',2:'check-ins',3:'docs',4:'global-check-ins',
 const pages={0:'Board',1:'Overview',2:'Check-ins',3:'Docs',4:'My check-ins',5:'My day',6:'All projects',7:'Completed projects'};
 let afterReturn='',view=null, docsTab='All', entryNumber=0, restoring=false;
 const tabNames=['All','Documents','Emails','Files'];
-const popupRoutes=new Set(['column','new-column','edit-scope','new-scope']);
+const popupRoutes=new Set(['settings','column','new-column','edit-scope','new-scope']);
 const defaultPage={
   card:0,'edit-card':0,'new-card':0,settings:0,column:0,'new-column':0,
   history:1,scope:1,'chart-update':1,'new-scope':1,'edit-scope':1,rename:1,
@@ -15,7 +15,7 @@ const defaultPage={
   'new-project':6,shortcuts:6
 };
 const fixedLabels={
-  'edit-card':'Edit card','new-card':'New card',settings:'Board settings',
+  'edit-card':'Edit card','new-card':'New card',
   'chart-update':'Hill update',history:'History',scope:'Scope',column:'Edit column',
   'check-in':'Check-in','edit-document':'Edit document','new-document':'New document',
   'new-project':'New project',shortcuts:'Keyboard shortcuts'
@@ -34,6 +34,7 @@ function route(){
 function snapshot(){
   return {daymark:true,version:2,entryNumber,page,project:project?.id,filter,query,scopeFilter,
     view,docsTab,home:page===6?Home.snapshot():undefined,y:scrollY,x:$('.board')?.scrollLeft||0,
+    journal:(page===2||page===4)&&!view?{filter:$('#journalFilter')?.value,done:$('.todayDone')?.open}:undefined,
     day:page===5&&!view?{filter:$('.dayHeader input')?.value,done:$('.dayDone')?.open}:undefined,
     lanes:project&&folded.has(project.id)?[...folded.get(project.id)]:null};
 }
@@ -59,7 +60,7 @@ function changePage(index,p,scope=''){
 function paint(direction='next',state={}){
   closeSheet();closeJump();
   if(direction!=='refresh')$('#toast').hidden=true;
-  render(state.day);
+  render(state.day,state.journal);
   if(view&&!drawView()){
     // An edit and its reader may both refer to a deleted item. Walk only
     // through Daymark entries, stopping at the first surviving caller.
@@ -161,7 +162,7 @@ function loadRoute(direction='next'){
     remember();
     if(dest.next){
       view={...dest.next,from:screenTitle()};
-      if(!['column','new-column'].includes(view.kind)){
+      if(!['settings','column','new-column'].includes(view.kind)){
         entryNumber++;
         history.pushState(snapshot(),'',route());
       }
@@ -180,6 +181,7 @@ function loadRoute(direction='next'){
     const index=editHills.findIndex(h=>String(h.id)===String(legacy.id));
     $('.scopeEditor [data-index="'+index+'"]')?.click();
   }
+  if(legacy?.kind==='settings')$('#settings')?.click();
   if(legacy?.kind==='new-column')$('#addColumn')?.click();
   if(legacy?.kind==='column'){
     const col=project.columns.find(c=>String(c.id)===String(legacy.id));
@@ -227,7 +229,6 @@ function drawView(){
       return Checkins.draw(kind,id);
     case 'rename':drawProjectForm(false);break;
     case 'new-project':drawProjectForm(true);break;
-    case 'settings':drawSettings();break;
     case 'shortcuts':drawKeys();break;
     case 'history':drawChartHistory();break;
     case 'scope':return existing(project.hills,drawScope);
@@ -240,14 +241,16 @@ function viewCard(c,p=project){if(c)openView('card',c.id,{},p)}
 function cardForm(card,mail,scope=scopeFilter){
   return openView(card?'edit-card':'new-card',card?.id,{scope,mail:mail?.id});
 }
-function docForm(doc,edit=false,p=project){openView(doc?edit?'edit-document':'document':'new-document',doc?.id,{},p)}
+function docForm(doc,edit=false,p=project){return openView(doc?edit?'edit-document':'document':'new-document',doc?.id,{},p)}
 function filePage(f,p=project){openView('file',f.id,{},p)}
 function mailForm(m,p=project){openView('email',m.id,{},p)}
 function checkForm(c,p=project){Checkins.open(p,c)}
 function projectForm(create){
   openView(create?'new-project':'rename');
 }
-function boardSettings(){openView('settings')}
+function boardAction(selector){
+  if((page===0&&!view)||visit(0,project,null))$(selector)?.click();
+}
 function showKeys(){openView('shortcuts')}
 function chartHistory(){openView('history')}
 function scopeDetails(scope){openView('scope',scope.id)}
