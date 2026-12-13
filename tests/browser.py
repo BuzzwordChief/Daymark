@@ -464,6 +464,19 @@ def verify_graph_and_filters(browser, url):
     loc('#filter').click()
     expect(loc('#filters')).to_be_hidden()
     expect(loc('[name=quickTitle]')).to_have_value('Pending draft')
+    page.route('**/state', lambda r: r.fulfill(status=409, json='Newer workspace version'), times=1)
+    loc('#status').click()
+    loc('#popup button:has-text("At risk")').click()
+    expect(loc('#toast')).to_have_text('Newer workspace version')
+    expect(loc('#status')).to_have_text('Set status')
+    loc('#status').click()
+    loc('#popup button:has-text("On track")').click()
+    expect(loc('#status')).to_have_text('On track')
+    expect(loc('[name=quickTitle]')).to_have_value('Pending draft')
+    loc('#dismiss').click()
+    loc('#home').click()
+    expect(loc('[data-project="site"]')).to_have_attribute('data-status', 'On track')
+    assert page.evaluate('document.getAnimations().length') == 0
     assert not errors,errors
     page.close()
     print('Hill labels and live board filters passed:',url)
@@ -505,26 +518,35 @@ def verify_home(browser, url):
     box=tile.bounding_box()
     tile.click(position={'x': box['width']/2, 'y':box['height']*.68}, delay=100)
     expect(page).to_have_url(url + '#site/overview')
-    surfaces = set()
+    expect(loc('#status')).to_have_text('Set status')
+    edges = set()
     for status in ('On track','At risk','Off track','On hold','Complete'):
         click('#status')
         save('#popup button:has-text("'+status+'")')
-        expect(loc('#status .status')).to_have_attribute('aria-label',status)
-        expect(loc('#status')).to_have_text('')
+        expect(loc('#status')).to_have_text(status)
+        expect(loc('#status .status svg')).to_be_visible()
         click('#home')
         expect(tile).to_have_attribute('data-status', status)
         expect(tile.locator('.status')).to_have_count(0)
         link = tile.locator('.projectLink')
         expect(link).to_have_attribute('aria-description', status)
         expect(link.locator('svg, img')).to_have_count(0)
-        fill = tile.evaluate('el => getComputedStyle(el).backgroundImage')
-        assert 'gradient(' in fill and 'url(' not in fill
-        surfaces.add(fill)
+        expect(tile).to_have_css('background-image', 'none')
+        color, shadow, animation = tile.evaluate("""el => {
+            const edge = getComputedStyle(el, '::before');
+            return [edge.backgroundColor, edge.boxShadow, edge.animationName];
+        }""")
+        assert shadow != 'none'
+        assert animation == ('none' if status == 'On hold' else 'lightEdge')
+        edges.add(color)
+        page.evaluate("Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})))")
         if status != 'Complete':
-            link.click(position={'x': 20, 'y': box['height']-22})
+            # The backing extends below the face of the card.
+            box = tile.bounding_box()
+            page.mouse.click(box['x'] + 50, box['y'] + box['height'] + 4)
             expect(page).to_have_url(url + '#site/overview')
-    assert len(surfaces) == 5
-    expect(loc('[data-project="ops"]')).to_have_css('background-image', 'none')
+    assert len(edges) == 5
+    assert loc('[data-project="ops"]').evaluate("el=>getComputedStyle(el,'::before').content") == 'none'
     link.hover()
     expect(loc('#tip')).to_be_visible()
     expect(loc('#tip')).to_have_text('Complete')
@@ -536,6 +558,7 @@ def verify_home(browser, url):
     expect(loc('h1')).to_have_text('Spring')
     page.go_back()
     expect(page).to_have_url(url + '#projects')
+    expect(loc('.statusChanged')).to_have_count(0)
     expect(loc('.description')).to_have_text('First steps')
     click('[data-project="ops"] .tileDocs')
     expect(loc('#chooseFiles')).to_be_visible()
@@ -605,7 +628,7 @@ def verify_home(browser, url):
         }"""), width
     assert not errors, errors
     page.close()
-    print('Home, status icons, stars, uploads, quick actions and activity links passed:', url)
+    print('Home, status labels and glowing edges, stars, uploads, quick actions and activity links passed:', url)
 
 
 def verify_personal(browser, url):

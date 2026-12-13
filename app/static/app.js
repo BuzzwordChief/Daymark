@@ -235,7 +235,7 @@ async function commit(change,{path='/state',file=null,keepBindings=false,onError
       throw Error(typeof reason==='string'?reason:'Save failed (HTTP '+res.status+'). Try again.');
     }
     const result=await res.json();
-    // Pins, favorites and themes leave the page mounted. Retain the same
+    // In-place updates leave the page mounted. Retain the same
     // card, document and project objects as the workspace they edit.
     if(keepBindings){
       db.pins=result.data.pins;
@@ -286,9 +286,25 @@ function statusIcon(i){
   if(i<0)return icon('todo',22);
   return `<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#1b2b26" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${statusArt[i]}</svg>`;
 }
-function projectStatus(p){
-  const i=states.indexOf(p.status),label=states[i]||'Set project status';
+function compactStatus(label){
+  const i=states.indexOf(label);
   return `<span class="status" role="img" aria-label="${label}" data-hint="${label}">${statusIcon(i)}</span>`;
+}
+function drawProjectStatus(){
+  const button=$('#status'),i=states.indexOf(project.status);
+  button.innerHTML=`<span class="status">${statusIcon(i)}${states[i]||'Set status'}</span>${icon('down',14)}`;
+  button.setAttribute('aria-label',i<0?'Set project status':'Project status, '+states[i]);
+  button.onclick=()=>menu(button,states.map((s,n)=>[s,()=>setProjectStatus(s),n,n===i]));
+}
+async function setProjectStatus(status){
+  const p=project;
+  if(p.status===status)return $('#status').focus({preventScroll:true});
+  // Keep the board mounted so changing status preserves a quick-add draft.
+  if(!await commit(()=>p.status=status,{keepBindings:true}))return;
+  Home.statusChanged(p.id);
+  drawProjectStatus();
+  $('#status').focus({preventScroll:true});
+  toast('Status updated');
 }
 const checkTitle=()=>project.schedules.some(s=>s.cadence!=='paused')?'Check in':'Check-ins';
 function render(){
@@ -313,7 +329,7 @@ function render(){
   }
   main.className=page===0?'wide':page===6?'index':page>=4?'personal':'';
   main.innerHTML=page<4?`<div class="projecthead">
-    <button id="status" aria-label="Project status, ${esc(project.status||'not set')}" data-hint="${esc(project.status||'Set project status')}">${projectStatus(project)}${icon('down',14)}</button>
+    <button id="status"></button>
     <h1>${esc(project.name)}</h1>
     ${control('more','Project options','more')}
     <nav aria-label="Project">${[1,0,2,3].map(i=>`<button data-go="${i}">${toolIcon(i)}${pages[i]}</button>`).join('')}</nav>
@@ -323,7 +339,7 @@ function render(){
       ['Edit project',()=>projectForm(false),'pencil'],
       ...($('#settings')?[]:[['Board settings',boardSettings,'settings']]),
       ['New project',()=>projectForm(true),'plus']]);
-    $('#status').onclick=e=>menu(e.currentTarget,states.map((s,i)=>[s,()=>save(()=>project.status=s,'Status updated'),i,s===project.status]));
+    drawProjectStatus();
   }
   $$('[data-go]').forEach(b=>{
     if(page===+b.dataset.go)b.setAttribute('aria-current','page');
@@ -528,7 +544,7 @@ function toggleJump(){
     }else results=results.slice(0,60);
     selected=0;
     $('#choices').innerHTML=results.map((v,i)=>`${i===0||v.group!==results[i-1].group?`<div class="groupLabel">${esc(v.group)}</div>`:''}
-      <button role="option" class="${v.kind==='star'?'favorite':''}" aria-selected="${i===0}" id="choice${i}">${icon(v.kind)}<span>${esc(v.title)}</span><small>${v.group==='Projects'&&states.includes(v.hint)?projectStatus({status:v.hint}):esc(v.hint)}</small></button>`).join('')||'<p class="empty">No matches found.</p>';
+      <button role="option" class="${v.kind==='star'?'favorite':''}" aria-selected="${i===0}" id="choice${i}">${icon(v.kind)}<span>${esc(v.title)}</span><small>${v.group==='Projects'&&states.includes(v.hint)?compactStatus(v.hint):esc(v.hint)}</small></button>`).join('')||'<p class="empty">No matches found.</p>';
     $$('#choices button').forEach((b,i)=>b.onclick=()=>choose(i));
     if(results.length)input.setAttribute('aria-activedescendant','choice0');
     else input.removeAttribute('aria-activedescendant');

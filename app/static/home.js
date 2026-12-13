@@ -3,6 +3,9 @@
 const Home=(()=>{
   const ordered=()=>db.projects.toSorted((a,b)=>Number(!!b.starred)-Number(!!a.starred));
   const starLabel=p=>(p.starred?'Unstar ':'Star ')+p.name;
+  // The picker is inside the project. Give feedback once, on the next visit home.
+  const changedStatuses=new Set();
+  function statusChanged(id){changedStatuses.add(id)}
   function greeting(){
     const hour=new Date().getHours();
     return 'Good '+(hour<12?'morning':hour<18?'afternoon':'evening');
@@ -28,6 +31,7 @@ const Home=(()=>{
     $('.projects').innerHTML=items.map(tile).join('');
     $$('.projectTile').forEach((el,i)=>{
       const p=items[i];
+      if(changedStatuses.delete(p.id)&&!reduced())el.classList.add('statusChanged');
       $('.projectLink',el).onclick=()=>go(1,p);
       $('.tileBoard',el).onclick=()=>go(0,p);
       $('.tileDocs',el).onclick=()=>go(3,p);
@@ -164,5 +168,5 @@ const Home=(()=>{
     drawGrid();
     bindAgenda(el,rows);
   }
-  return {render,ordered,refreshClock,snapshot,restore};
+  return {render,ordered,statusChanged,refreshClock,snapshot,restore};
 })();
