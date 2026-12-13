@@ -55,6 +55,13 @@ const Checkins=(()=>{
     const prefix=page===4?'global-':'';
     openView(prefix+(s?'schedule':'new-schedule'),s?.id);
   }
+  function projectAction(){
+    const schedule=pending(project)[0]||project.schedules.find(s=>s.cadence!=='paused');
+    if(!schedule)return {title:'New check-in',hint:'Set up a schedule',icon:'plus',run:()=>openSchedule()};
+    const entry=state(project,schedule).entry;
+    return {title:entry?'Edit check-in':'Check in',hint:schedule.title,icon:entry?'pencil':'plus',
+      run:()=>open(project,entry,schedule)};
+  }
   function open(owner,entry,schedule){
     const global=owner===db;
     const p=global?project:owner;
@@ -199,5 +206,5 @@ const Checkins=(()=>{
     }
     return responseForm(null,schedule);
   }
-  return {renderPage,pending,state,cadence,open,summary,draw};
+  return {renderPage,pending,state,cadence,open,projectAction,summary,draw};
 })();

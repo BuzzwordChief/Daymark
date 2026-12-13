@@ -11,6 +11,18 @@ function animateList(root){
     {opacity:.25,translate:'0 7px'},{opacity:1,translate:'0 0'}
   ],220,i*26));
 }
+function animateProjectTab(previous){
+  if(reduced()||previous==null)return;
+  const active=$('.projecthead nav [aria-current]');
+  const from=$('.projecthead nav [data-go="'+previous+'"]');
+  if(!active||!from||active===from)return;
+  // Measure both tabs in the new layout. Board pages can be wider.
+  const offset=from.offsetLeft-active.offsetLeft+(from.offsetWidth-active.offsetWidth)/2;
+  active.style.setProperty('--tab-start',offset+'px');
+  active.style.setProperty('--tab-scale',from.offsetWidth/active.offsetWidth);
+  active.classList.add('tabChanged');
+  motion($('svg',active),[{scale:.88},{scale:1.16,rotate:'-6deg',offset:.58},{scale:1,rotate:'0deg'}],290);
+}
 function animateScreen(direction){
   if(direction==='refresh'||reduced())return;
   const target=sheet.open?sheet:$('.content');
@@ -44,6 +56,7 @@ function boardMotion(){
       const old=before.get(key(el));
       if(!old){
         if(el.dataset.id)motion(el,[{opacity:.15,translate:'0 7px'},{opacity:1,translate:'0 0'}],200,45);
+        else motion(el,[{opacity:0,translate:'0 12px'},{opacity:1,translate:'0 0'}],260,50);
         continue;
       }
       const now=el.getBoundingClientRect();

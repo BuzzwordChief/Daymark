@@ -78,7 +78,7 @@ class DaymarkTest(unittest.TestCase):
 
     def test_assets(self):
         for path in ['', 'style.css', 'app.js', 'mark.svg', 'trix.css', 'trix.js', 'Trix-LICENSE.txt',
-                     'writing.js', 'hill.js', 'inter.woff2', 'home.js', 'home.css', 'controls.js']:
+                     'writing.js', 'hill.js', 'inter.woff2', 'home.js', 'home.css', 'controls.js', 'editors.js', 'menus.js']:
             self.assertTrue(self.request(path))
         self.request('test.sqlite3', status=404)
         self.request('state', status=403, origin='https://other.invalid')

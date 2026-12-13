@@ -147,5 +147,28 @@ const Hill = (() => {
     svg.querySelector('.points').innerHTML=markers(box,scopes,interactive);
     return box;
   }
-  return {palette,numberInk,markers,draw};
+  // The range control covers the whole hill, so dragging the dot, tapping the
+  // curve and using the arrow keys all update the same native input.
+  function picker(form){
+    const box=layout(300,102);
+    const svg=form.querySelector('.miniHill svg');
+    svg.innerHTML=landscape(box,'picker',true)+`<g class="previewPoint">
+      <circle r="13" opacity=".16"/><circle r="8" stroke="white" stroke-width="2.5"/>
+    </g>`;
+    const dot=svg.querySelector('.previewPoint'),range=form.elements.pos;
+    function update(event){
+      const pos=range.valueAsNumber;
+      const phase=pos===50?'Summit':pos<50?'Uphill':'Downhill';
+      dot.setAttribute('fill',palette[form.elements.color.value]);
+      dot.setAttribute('transform',`translate(${box.X(pos)} ${box.Y(pos)})`);
+      if(event?.target.name==='color'){
+        motion(dot.lastElementChild,[{scale:.68},{scale:1.26,offset:.55},{scale:1}],220);
+      }
+      form.querySelector('.phase').textContent=phase;
+      range.setAttribute('aria-valuetext',phase+', '+pos+' of 100');
+    }
+    form.addEventListener('input',update);
+    update();
+  }
+  return {palette,numberInk,markers,draw,picker};
 })();

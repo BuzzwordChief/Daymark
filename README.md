@@ -18,7 +18,9 @@ On macOS or Linux, use `python3.13 Daymark.pyz`. Daymark opens your browser auto
 
 - Star projects to put them first. Click anywhere on a project tile to open its overview, or use the board and docs icons to go straight there.
 - Use the filter button on a board to narrow down cards by text, label or hill chart scope. Close the popup to keep the results, or clear the filters to see every card.
-- Click **Daymark** or press **J** to search and jump. Hold **Shift** to see shortcuts. **N** creates a project, card, check-in or document depending on the page.
+- Click **Daymark** or press **J** to search and jump. Inside a project, use **←/→** to switch between the four project tools, **↑/↓** to select an action and **Enter** to open it. Hold **Shift** to see shortcuts.
+- Click **+** beside the hill chart to add a scope. Choose a color, then drag the dot on the small hill or use the arrow keys. The pencil beside the chart starts a draft for multiple changes and a note. **Save update** saves them together.
+- Use the board’s column button to add a column, or its pencil to rename or recolor it. **Esc** dismisses the popup without changing the board.
 - **Coming up** shows due cards and check-ins for the next seven days, including overdue items. On a project, expand the row above the hill chart to see its schedule.
 - Click a card’s ticket or press **G** to move it to the gold group at the top of its column. Use **P** to pin it separately.
 - In a checklist, **Enter** adds the next step. Drag a grip or press **Alt+↑/↓** to change the order.
@@ -30,7 +32,7 @@ On macOS or Linux, use `python3.13 Daymark.pyz`. Daymark opens your browser auto
 
 Set the project status to **Complete** to hide it from the active grid, My day, reminders, recent activity and pins. Find it again under **Completed projects** below the grid or in the **J** menu. Open the project and choose another status to bring it back with its pins and star intact.
 
-To permanently remove a project, open **••• → Edit project → Delete project** and confirm. This deletes the project's contents, including uploaded files. Emails shared with other projects stay available.
+To permanently remove a project, click the pencil beside the project name, choose **Delete project** and confirm. This deletes the project's contents, including uploaded files. Emails shared with other projects stay available.
 
 ## Data and backups
 

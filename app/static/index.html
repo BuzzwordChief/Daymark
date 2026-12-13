@@ -14,10 +14,12 @@
 <script defer src="/controls.js"></script>
 <script defer src="/home.js"></script>
 <script defer src="/hill.js"></script>
+<script defer src="/editors.js"></script>
 <script defer src="/motion.js"></script>
 <script defer src="/references.js"></script>
 <script defer src="/checkins.js"></script>
 <script defer src="/checklist.js"></script>
+<script defer src="/menus.js"></script>
 <script defer src="/navigation.js"></script>
 <script defer src="/app.js"></script>
 </head>
@@ -25,12 +27,12 @@
 <header></header>
 <main></main>
 <div id="tip" aria-hidden="true" hidden></div>
-<div id="popup" hidden></div>
+<div id="popup" role="menu" aria-label="Project status" hidden></div>
 <section id="pageSheet" hidden></section>
 <input type="file" id="uploads" multiple hidden>
 <div id="drop" hidden></div>
 <div role="status" id="toast" hidden></div>
-<section id="jump" hidden aria-label="Quick menu"></section>
+<section id="jump" role="dialog" hidden aria-label="Quick menu"></section>
 <div id="references" role="listbox" aria-label="References" hidden></div>
 <aside id="pins" aria-label="Pinned cards"></aside>
 </body></html>

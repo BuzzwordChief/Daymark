@@ -4,9 +4,9 @@
 // Preserve page numbers in existing browser histories.
 const slugs={0:'board',1:'overview',2:'check-ins',3:'docs',4:'global-check-ins',5:'my-day',6:'projects',7:'completed-projects'};
 const pages={0:'Board',1:'Overview',2:'Check-ins',3:'Docs',4:'Global check-ins',5:'My day',6:'All projects',7:'Completed projects'};
-let afterReturn='',view=null, docsTab='All', entryNumber=0, restoring=false, chartNote=null;
-const chartViews=new Set(['chart-update','edit-scope','new-scope']);
+let afterReturn='',view=null, docsTab='All', entryNumber=0, restoring=false;
 const tabNames=['All','Documents','Emails','Files'];
+const popupRoutes=new Set(['column','new-column','edit-scope','new-scope']);
 const defaultPage={
   card:0,'edit-card':0,'new-card':0,settings:0,column:0,'new-column':0,
   history:1,scope:1,'chart-update':1,'new-scope':1,'edit-scope':1,rename:1,
@@ -41,15 +41,15 @@ function remember(){
 }
 function canLeave(nextKind){
   if(busy){toast('Wait for this change to finish saving.');return false}
-  const leavingChart=editHills&&!chartViews.has(nextKind);
+  const leavingChart=editHills&&nextKind!=='chart-update';
   const inline=$('#inlineCard input')?.value?.trim();
   if((sheet.dirty||inline||leavingChart&&chartChanged())&&!confirm('Discard your unsaved changes?'))return false;
-  if(leavingChart){editHills=null;chartNote=null}
+  if(leavingChart)editHills=null;
   return true;
 }
 function chartChanged(){
   const live=$('#editarea trix-editor');
-  const note=live?(live.editor?.getDocument().toString()??live.textContent):chartNote?.note;
+  const note=live?.editor?.getDocument().toString()??live?.textContent;
   return JSON.stringify(project.hills)!==JSON.stringify(editHills)||!!note?.trim();
 }
 function changePage(index,p,scope=''){
@@ -107,7 +107,9 @@ function selectDocsTab(tab){
 }
 function openView(kind,id=null,extra={},p=project){
   const sameProject=page<4&&p.id===project.id;
-  const contextual=sameProject||kind==='shortcuts'||kind==='new-project';
+  // Editors started via the jump menu belong to their own project tool.
+  // The navigation entry still leads Back to the exact originating screen.
+  const contextual=kind==='shortcuts'||(sameProject&&!['settings','new-project','new-document','new-card','new-schedule','check-in','answer'].includes(kind));
   const base=kind.startsWith('global-')?4:contextual?page:defaultPage[kind];
   return visit(base,p,{kind,id,extra});
 }
@@ -146,7 +148,8 @@ function loadRoute(direction='next'){
     project??=dest.p;
     page=state.page;
     docsTab=state.docsTab||'All';
-    filter=state.filter||'';query=state.query||'';scopeFilter=state.scopeFilter||'';
+    filter=state.filter||'';query=state.query||'';
+    scopeFilter=state.scopeFilter&&project?.hills.some(h=>h.id===state.scopeFilter)?state.scopeFilter:'';
     if(state.lanes&&project&&project.id===state.project)folded.set(project.id,new Set(state.lanes));
     // Retired screens in a restored tab belong to the underlying board or home.
     view=state.view&&Object.hasOwn(defaultPage,state.view.kind)?state.view:null;
@@ -156,18 +159,31 @@ function loadRoute(direction='next'){
     docsTab=dest.tab||'All';
     remember();
     if(dest.next){
-      if(['edit-scope','new-scope'].includes(dest.next.kind)){
-        view={kind:'chart-update',from:pages[page]};
+      view={...dest.next,from:screenTitle()};
+      if(!['column','new-column'].includes(view.kind)){
         entryNumber++;
         history.pushState(snapshot(),'',route());
       }
-      view={...dest.next,from:screenTitle()};
-      entryNumber++;
-      history.pushState(snapshot(),'',route());
     }
+  }
+  // Old bookmarks can still open the editor on its parent screen.
+  const legacy=popupRoutes.has(view?.kind)?view:null;
+  if(legacy){
+    page=defaultPage[legacy.kind];
+    view=page===1?{kind:'chart-update',from:pages[page]}:null;
   }
   if(!paint(direction,state||{}))return false;
   remember();
+  if(legacy?.kind==='new-scope')$('#addScope').click();
+  if(legacy?.kind==='edit-scope'){
+    const index=editHills.findIndex(h=>String(h.id)===String(legacy.id));
+    $('.scopeEditor [data-index="'+index+'"]')?.click();
+  }
+  if(legacy?.kind==='new-column')$('#addColumn')?.click();
+  if(legacy?.kind==='column'){
+    const col=project.columns.find(c=>String(c.id)===String(legacy.id));
+    if(col)editColumn($('.lane[data-lane="'+col.id+'"] .editLane')||$('#addColumn'),col);
+  }
   return true;
 }
 history.scrollRestoration='manual';
@@ -211,17 +227,10 @@ function drawView(){
     case 'rename':drawProjectForm(false);break;
     case 'new-project':drawProjectForm(true);break;
     case 'settings':drawSettings();break;
-    case 'column':return existing(project.columns,drawColumn);
-    case 'new-column':drawColumn();break;
     case 'shortcuts':drawKeys();break;
     case 'history':drawChartHistory();break;
     case 'scope':return existing(project.hills,drawScope);
     case 'chart-update':break; // mounted inline by overview()
-    case 'edit-scope':
-    case 'new-scope':
-      editHills??=structuredClone(project.hills);
-      if(kind==='edit-scope')return existing(editHills,drawScopeForm);
-      drawScopeForm();break;
     default:return false;
   }
   return true;
@@ -238,14 +247,6 @@ function projectForm(create){
   openView(create?'new-project':'rename');
 }
 function boardSettings(){openView('settings')}
-function columnForm(col){openView(col?'column':'new-column',col?.id)}
 function showKeys(){openView('shortcuts')}
 function chartHistory(){openView('history')}
 function scopeDetails(scope){openView('scope',scope.id)}
-function scopeForm(scope){
-  if($('#editarea .writer')){
-    try{chartNote=Writing.read($('#editarea'))}
-    catch(error){toast(error.message);return}
-  }
-  openView(scope?'edit-scope':'new-scope',scope?.id);
-}

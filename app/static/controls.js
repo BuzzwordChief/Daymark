@@ -1,7 +1,8 @@
 'use strict';
 
 function control(id,label,glyph,variant='round',key=''){
-  return `<button type="button" class="${variant}" id="${id}" aria-label="${esc(label)}" data-hint="${esc(label)}"${key?` data-key="${key}"`:''}>${icon(glyph,glyph==='plus'?23:20)}</button>`;
+  const popup=['addScope','addColumn','filter','search'].includes(id);
+  return `<button type="button" class="${variant}" id="${id}" aria-label="${esc(label)}" data-hint="${esc(label)}"${popup?' aria-haspopup="dialog" aria-expanded="false"':''}${key?` data-key="${key}"`:''}>${icon(glyph,glyph==='plus'?23:20)}</button>`;
 }
 
 // One label for mouse and keyboard, outside scroll containers and clipping cards.
@@ -14,7 +15,7 @@ function control(id,label,glyph,variant='round',key=''){
     tip.hidden=true;
   }
   function show(button,delay){
-    if(!button||button===anchor||button.disabled)return;
+    if(!button||button===anchor||button.disabled||button.getAttribute('aria-expanded')==='true')return;
     hide();
     anchor=button;
     timer=setTimeout(()=>{
