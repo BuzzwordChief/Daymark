@@ -96,11 +96,11 @@ const Checkins=(()=>{
         <path d="m62 9 2-6m3 10 7-4M7 8 3 4" stroke="currentColor"/>`}
     </svg>`;
   }
-  function shortcut(){
+  function shortcut(home=false){
     const n=pending(db).length;
     return `<button id="global" aria-label="My check-ins" data-key="Shift I"
       data-hint="Personal check-ins${n?' · '+n+' due':''}">
-      ${notebook()}<span>My check-ins</span>${n?`<b aria-label="${n} due" data-count="${n}"></b>`:''}</button>`;
+      ${home?icon('notebook',20):notebook()}<span>My check-ins</span>${n?`<b aria-label="${n} due" data-count="${n}"></b>`:''}</button>`;
   }
   function scope(owner){
     return owner===db?`<span class="checkScope personalScope">${notebook(20)}My check-ins</span>`:

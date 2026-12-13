@@ -135,10 +135,8 @@ const Home=(()=>{
         <time>${new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</time>
         <div class="homeActions">
           <button id="newproject" data-key="N" aria-label="New project">${icon('plus',21)}<span>New project</span></button>
-          <div class="personalLinks">
-            <button id="day" aria-label="My day">${icon('date',19)}<span>My day</span></button>
-            ${Checkins.shortcut()}
-          </div>
+          <button id="day" aria-label="My day">${icon('date',20)}<span>My day</span></button>
+          ${Checkins.shortcut(true)}
         </div>
         ${control('keys','Keyboard shortcuts','keyboard','icon','?')}
       </section>

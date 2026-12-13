@@ -1,17 +1,16 @@
 'use strict';
 
 const DocumentBar=(()=>{
-  function bar(editing){
-    const eye='<path d="M2 12q4-8 10-8t10 8q-4 8-10 8T2 12Z"/><circle cx="12" cy="12" r="3.6" fill="currentColor" stroke="none"/>';
-    const pen='<path d="M19 1.5 22.5 5l-2.6 2.6-3.5-3.5ZM15.4 5.2l3.5 3.5L7 20.5l-5 1.6 1.6-5Z" fill="currentColor" stroke="none"/><path d="m6 11 7-7 2 2"/>';
-    const glyph=shape=>`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
+  function modeSwitch(editing){
+    return `<button type="button" id="editDoc" role="switch" aria-label="Edit document" aria-checked="${editing}"
+      data-hint="${editing?'Read document':'Edit document'}">${icon('eye',18)}${icon('pencil',17)}</button>`;
+  }
+  function bar(){
     return `<div class="docDock" role="group" aria-label="Document tools">
-      <button type="button" id="editDoc" role="switch" aria-label="Edit document" aria-checked="${editing}"
-        data-hint="${editing?'Save and read':'Edit document'}">${glyph(eye)}<span></span>${glyph(pen)}</button>
-      ${editing?'<trix-toolbar id="docTools" aria-label="Text formatting"></trix-toolbar>':''}
+      <trix-toolbar id="docTools" aria-label="Text formatting"></trix-toolbar>
       <div class="docSteps">
-        <button type="button" id="undoDoc" aria-label="Undo" data-hint="Undo">${icon('history',18)}</button>
-        <button type="button" id="redoDoc" aria-label="Redo" data-hint="Redo" hidden>${icon('history',18)}</button>
+        <button type="button" id="undoDoc" aria-label="Undo" data-hint="Undo">${icon('undo',18)}</button>
+        <button type="button" id="redoDoc" aria-label="Redo" data-hint="Redo">${icon('undo',18)}</button>
       </div>
     </div>`;
   }
@@ -25,15 +24,13 @@ const DocumentBar=(()=>{
   }
   function refreshHistory(){
     if(!session)return;
-    const {id,editor}=session;
+    const {id}=session;
     const [,,undo,redo]=docVersions.find(([p,d])=>p===project.id&&d===String(id))||[];
     session.undo=undo;
     session.redo=redo;
     const back=$('#undoDoc'),forward=$('#redoDoc');
     back.disabled=!(undo||localStep(true)||sheet.dirty&&session.saved);
     forward.disabled=!(localStep(false)||redo&&!sheet.dirty);
-    forward.hidden=forward.disabled;
-    back.hidden=!editor&&back.disabled&&!redo;
   }
   async function step(direction){
     if(!session)return;
@@ -59,7 +56,7 @@ const DocumentBar=(()=>{
     $(undo?'#redoDoc':'#undoDoc')?.focus({preventScroll:true});
     toast(undo?'Edit undone':'Edit restored');
   }
-  function mount(id,editor=null){
+  function mount(id,editor){
     session={id,editor};
     $('#undoDoc').onclick=()=>step('undo');
     $('#redoDoc').onclick=()=>step('redo');
@@ -70,46 +67,49 @@ const DocumentBar=(()=>{
     },{once:true});
   }
   function reader(doc){
-    $('.formTitle',sheet).insertAdjacentHTML('beforebegin',bar(false));
-    mount(doc.id);
+    $('.trail',sheet).insertAdjacentHTML('beforeend',modeSwitch(false));
     $('#editDoc').onclick=()=>{
       const y=scrollY;
       if(openView('edit-document',doc.id,{fromReader:true}))scrollTo(0,y);
     };
   }
   document.addEventListener('keydown',e=>{
-    if(!session||e.isComposing||e.altKey||!(e.ctrlKey||e.metaKey)||!jump.hidden)return;
+    if(!session?.editor||e.isComposing||e.altKey||!(e.ctrlKey||e.metaKey)||!jump.hidden)return;
     const key=e.key.toLowerCase();
     if(key!=='z'&&key!=='y')return;
     if(e.target.closest('trix-toolbar,textarea')||e.target.matches('input')&&sheet.dirty)return;
     const undo=key==='z'&&!e.shiftKey;
-    // Trix handles its own keyboard events while there are local steps.
-    if(e.target.closest('trix-editor')&&localStep(undo))return;
+    // Use the same undo path as the buttons for local edits and saved versions.
     e.preventDefault();
     e.stopPropagation();
     if(!e.repeat)step(undo?'undo':'redo');
   },true);
   function tools(){
-    // Keep Trix's command nodes and its built-in link dialog.
+    // Keep every Trix formatting command in its native group. Only the
+    // history group is replaced, since our arrows also cover saved versions.
     const toolbar=$('#docTools');
     const strip=$('.trix-button-row',toolbar);
-    const group=document.createElement('span');
-    group.className='docFormats';
+    $('.trix-button-group--history-tools',strip).remove();
+    $('.trix-button-group-spacer',strip).remove();
+    strip.classList.add('docFormats');
     const button=name=>$('[data-trix-attribute="'+name+'"],[data-trix-action="'+name+'"]',strip);
-    const title=(b,name)=>{
-      b.dataset.hint=name;
-      b.setAttribute('aria-label',name);
-      b.removeAttribute('title');
-      b.tabIndex=0;
-    };
-    for(const key of ['bold','italic','quote','code','href','bullet','number','attachFiles']){
-      const b=button(key);
-      title(b,key==='attachFiles'?'Insert image':b.title);
-      if(key==='attachFiles')b.innerHTML=icon('image',18);
-      group.append(b);
+    const list=document.createElement('span');
+    list.className='trix-button-group docLists';
+    const blocks=$('.trix-button-group--block-tools',strip);
+    blocks.after(list);
+    for(const key of ['bullet','number','decreaseNestingLevel','increaseNestingLevel'])list.append(button(key));
+    const labels={heading1:'Heading',attachFiles:'Insert image',number:'Numbered list',bullet:'Bulleted list',
+      decreaseNestingLevel:'Decrease indent',increaseNestingLevel:'Increase indent'};
+    for(const control of $$('.trix-button--icon',strip)){
+      const key=control.dataset.trixAttribute||control.dataset.trixAction;
+      const label=labels[key]||control.title;
+      control.dataset.hint=label;
+      control.setAttribute('aria-label',label);
+      control.removeAttribute('title');
+      control.tabIndex=0;
+      if(key==='attachFiles')control.innerHTML=icon('image',18);
+      if(key==='heading1')control.innerHTML=icon('heading1',20);
     }
-    strip.prepend(group);
-    // Keep the less common formats available without widening the strip.
     toolbar.editorElement.addEventListener('keydown',e=>{
       if(!(e.ctrlKey||e.metaKey)||e.isComposing||e.repeat)return;
       const format=e.altKey&&!e.shiftKey&&e.code==='Digit1'?'heading1':
@@ -237,6 +237,15 @@ const DocumentBar=(()=>{
     editor.addEventListener('trix-change',()=>queueMicrotask(refreshHistory));
     editor.addEventListener('compositionstart',()=>s.composing=true);
     editor.addEventListener('compositionend',()=>s.composing=false);
+    // Trix measures the caption on input, but wrapping also changes when
+    // the editor is resized or a phone rotates.
+    const reflow=new ResizeObserver(()=>{
+      const clone=$('textarea.trix-autoresize-clone',editor);
+      if(clone)clone.previousElementSibling.style.height=clone.scrollHeight+'px';
+    });
+    reflow.observe(editor);
+    sheet.addEventListener('close',()=>reflow.disconnect(),{once:true});
+    $('.trail',sheet).insertAdjacentHTML('beforeend',modeSwitch(true));
     $('#editDoc').onclick=finish;
     $('#retryDoc').onclick=flush;
     $('#discardDoc').onclick=()=>{

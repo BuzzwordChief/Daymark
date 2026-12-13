@@ -786,13 +786,15 @@ def verify_files(browser, url):
     for src in (first,second):
         assert page.request.get(url+src[1:]).status==404
     page.reload()
+    expect(loc('#undoDoc,#redoDoc')).to_have_count(0)
+    loc('#editDoc').click()
     loc('#undoDoc').click()
-    expect(loc('.readDoc img')).to_have_count(2)
-    expect(loc('.readDoc figcaption')).to_have_text('First <draft>')
+    expect(editor.locator('img')).to_have_count(2)
+    expect(editor.locator('figcaption').first).to_have_text('First <draft>')
     for src in (first,second):
         assert page.request.get(url+src[1:]).body()==data
     loc('#redoDoc').click()
-    expect(loc('.readDoc img')).to_have_count(0)
+    expect(editor.locator('img')).to_have_count(0)
     assert not errors,errors
     page.close()
     print('Image and PDF previews, downloads, dropping, pasting and removing images passed:', url)
@@ -898,7 +900,7 @@ def verify_checkins_and_board(browser,url):
     loc('#choices button:has-text("My check-ins")').click()
     expect(loc('.personalJournal')).to_be_visible()
     loc('#home').click()
-    expect(loc('.personalLinks #global b')).to_have_attribute('data-count','1')
+    expect(loc('.homeActions #global b')).to_have_attribute('data-count','1')
     loc('#day').click()
     expect(loc('.dayHeader #global b')).to_have_attribute('data-count','1')
     page.keyboard.press('Shift+i')
@@ -1017,6 +1019,10 @@ def verify_autosave(browser,url):
     title.fill('Final title')
     content.click()
     page.keyboard.type('Typed during the write')
+    page.keyboard.press('Control+z')
+    expect(content).not_to_contain_text('Typed during the write')
+    page.keyboard.press('Control+Shift+z')
+    expect(content).to_contain_text('Typed during the write')
     loc('#editDoc').click()
     page.evaluate('window.releaseSave()')
     expect(loc('.readDoc')).to_contain_text('Typed during the write')
@@ -1024,12 +1030,18 @@ def verify_autosave(browser,url):
     assert page.evaluate('project.docs.length')==2
     page.reload()
     loc('#editDoc').wait_for()
-    page.keyboard.press('Control+z')
-    expect(loc('.formTitle')).to_have_text('First title')
-    page.keyboard.press('Control+Shift+z')
+    expect(loc('#undoDoc,#redoDoc,.docDock')).to_have_count(0)
+    version=page.evaluate('rev')
+    for key in ('Control+z','Control+Shift+z','Meta+z','Control+y'):
+        page.keyboard.press(key)
+    assert page.evaluate('v=>rev===v && !busy',version)
     expect(loc('.formTitle')).to_have_text('Final title')
-    expect(loc('.readDoc')).to_contain_text('Typed during the write')
     loc('#editDoc').click()
+    page.keyboard.press('Control+z')
+    expect(title).to_have_value('First title')
+    page.keyboard.press('Control+Shift+z')
+    expect(title).to_have_value('Final title')
+    expect(content).to_contain_text('Typed during the write')
     title.fill('Leaving by project tab')
     loc('[data-go="1"]').click()
     expect(loc('#addScope')).to_be_visible()
@@ -1048,6 +1060,84 @@ def verify_autosave(browser,url):
     print('Document autosave, simultaneous typing, navigation and undo keys passed:',url)
 
 
+def verify_document_controls(browser,url):
+    page=browser.new_page(viewport={'width':1200,'height':900},reduced_motion='reduce')
+    page.set_default_timeout(4500)
+    errors=[]
+    page.on('pageerror',lambda e: errors.append(str(e)))
+    loc=page.locator
+    page.goto(url+'#site/new-document')
+    title=loc('input[name=title]')
+    title.fill('Planning notes')
+    editor=loc('trix-editor')
+    def tool(name):
+        return page.get_by_role('button',name=name,exact=True)
+
+    editor.focus()
+    tool('Heading').click()
+    page.keyboard.insert_text('Next steps')
+    expect(editor.locator('h1')).to_have_text('Next steps')
+    page.keyboard.press('Enter')
+    tool('Strikethrough').click()
+    page.keyboard.type('Earlier idea')
+    expect(editor.locator('del')).to_have_text('Earlier idea')
+    tool('Strikethrough').click()
+    page.keyboard.press('Enter')
+    tool('Bulleted list').click()
+    page.keyboard.type('Review')
+    page.keyboard.press('Enter')
+    page.keyboard.type('With design')
+    tool('Increase indent').click()
+    expect(editor.locator('ul ul li')).to_have_text('With design')
+    tool('Decrease indent').click()
+    expect(editor.locator('ul ul')).to_have_count(0)
+    tool('Increase indent').click()
+    loc('#editDoc').click()
+    expect(loc('.readDoc h1')).to_have_text('Next steps')
+    expect(loc('.readDoc del')).to_have_text('Earlier idea')
+    expect(loc('.readDoc ul ul li')).to_have_text('With design')
+    expect(loc('.docSteps,#docTools')).to_have_count(0)
+
+    loc('#close').click()
+    loc('#create').click()
+    title.fill('Draft artwork')
+    editor.focus()
+    with page.expect_file_chooser() as picker:
+        tool('Insert image').click()
+    assert '.png' in picker.value.element.get_attribute('accept')
+    png=page.evaluate("""() => {
+      const canvas=document.createElement('canvas');
+      canvas.width=1000; canvas.height=310;
+      return canvas.toDataURL('image/png').split(',')[1];
+    }""")
+    name='An unusually long image name '*5+'.png'
+    picker.value.set_files(dict(name=name,mimeType='image/png',buffer=b64decode(png)))
+    picture=editor.locator('img')
+    picture.evaluate('img=>img.decode()')
+    picture.click()
+    expect(editor.locator('.attachment__metadata-container')).to_have_count(0)
+    caption=page.get_by_role('textbox',name='Image caption')
+    text='A caption still being typed <with punctuation> that needs to wrap on a narrow screen.'
+    caption.fill(text)
+    expect(loc('#docStatus')).to_have_text('Saved')
+    expect(caption).to_be_focused()
+    assert text.replace('<','&lt;').replace('>','&gt;') in page.request.get(url+'state').json()['data']['projects'][0]['docs'][0]['rich']['body']
+    page.emulate_media(color_scheme='dark')
+    page.set_viewport_size(dict(width=320,height=720))
+    page.evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))')
+    assert caption.evaluate('el=>el.scrollHeight<=el.clientHeight+1')
+    box=picture.bounding_box()
+    for control in [caption,tool('Remove image')]:
+        bounds=control.bounding_box()
+        assert bounds['y']>=box['y']+box['height'] and bounds['x']+bounds['width']<=320
+    loc('#editDoc').click()
+    expect(loc('.readDoc figcaption')).to_have_text(text)
+    expect(loc('.attachment__toolbar,#undoDoc,#redoDoc')).to_have_count(0)
+    assert not errors,errors
+    page.close()
+    print('Heading, strikethrough, lists, file picker and focused image caption passed:',url)
+
+
 def verify_document_bar(browser,url):
     page=browser.new_page(viewport={'width':1240,'height':810})
     page.set_default_timeout(4200)
@@ -1059,7 +1149,9 @@ def verify_document_bar(browser,url):
     expect(toggle).to_have_attribute('aria-checked','false')
     toggle.click()
     expect(toggle).to_have_attribute('aria-checked','true')
-    expect(loc('.docFormats .trix-button--icon')).to_have_count(8)
+    expect(loc('.docFormats .trix-button--icon')).to_have_count(12)
+    for name in ('Heading','Strikethrough','Decrease indent','Increase indent','Insert image'):
+        expect(page.get_by_role('button',name=name,exact=True)).to_be_visible()
     loc('input[name=title]').fill('New headline')
     editor=loc('trix-editor')
     original=editor.element_handle()
@@ -1077,17 +1169,23 @@ def verify_document_bar(browser,url):
     expect(loc('.readDoc strong')).to_contain_text('A revision')
     expect(editor).to_have_count(0)
     page.reload()
+    expect(loc('#undoDoc,#redoDoc')).to_have_count(0)
+    toggle.click()
     loc('#undoDoc').click()
-    expect(loc('.formTitle')).to_have_text('Website redesign brief')
+    expect(loc('input[name=title]')).to_have_value('Website redesign brief')
     page.reload()
     loc('#redoDoc').click()
-    expect(loc('.formTitle')).to_have_text('New headline')
-    toggle.click()
+    expect(loc('input[name=title]')).to_have_value('New headline')
     expect(editor.locator('strong')).to_contain_text('A revision')
     for width in (320,400,530,600,700):
         page.set_viewport_size(dict(width=width,height=735))
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
         expect(toggle).to_be_in_viewport()
+        assert loc('.docDock button.trix-button--icon,.docSteps button').evaluate_all('''buttons=>{
+          const rects=buttons.map(b=>b.getBoundingClientRect());
+          return rects.length===14 && rects.every((r,i)=>r.width>0&&r.left>=0&&r.right<=innerWidth&&
+            rects.slice(i+1).every(b=>b.left>=r.right||b.right<=r.left||b.top>=r.bottom||b.bottom<=r.top))
+        }'''),width
     page.set_viewport_size(dict(width=320,height=700))
     page.emulate_media(color_scheme='dark')
     editor.focus()
@@ -1653,6 +1751,7 @@ def main():
         try:
             run_checks(browser, verify_checkins_and_board)
             run_checks(browser, verify_autosave)
+            run_checks(browser, verify_document_controls)
             run_checks(browser, verify_document_bar)
             run_checks(browser, verify_files)
             run_checks(browser, verify_stack)

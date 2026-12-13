@@ -20,28 +20,16 @@ main.index.has-page{max-width:930px}
 .activity{grid-area:log;margin-top:31px}
 .index h2{font-size:clamp(19px,1.54vw,23px);line-height:1.28;font-weight:775}
 .welcome time{display:block;color:var(--muted);margin:3px 0 18px;font-size:14px}
-.homeActions{display:flex;align-items:flex-end;flex-direction:column;gap:10px}
+.homeActions{display:grid;grid-template-columns:190px;justify-content:end;gap:9px}
 .homeActions button{
-  background:var(--surface);border:1px solid var(--paperEdge);border-radius:10px;
-  min-height:43px;padding:0 14px;box-shadow:0 1px 2px var(--shade);
-  font-size:16px;letter-spacing:-.025em;font-weight:585;white-space:nowrap
+  justify-content:flex-start;gap:10px;background:var(--surface);border:1px solid var(--paperEdge);
+  border-radius:11px;min-height:44px;padding:0 14px;box-shadow:0 1px 2px var(--shade);
+  font-size:15px;letter-spacing:-.02em;font-weight:595;white-space:nowrap;transition:border-color .15s,background .15s
 }
-.homeActions svg{color:var(--homeLink);stroke-width:2.1}
-.homeActions button:hover{border-color:var(--green)}
-#newproject svg{stroke-width:2.65}
-.personalLinks{
-  display:flex;flex-direction:column;margin-top:8px;background:var(--surface);
-  border:1px solid var(--paperEdge);border-radius:11px;box-shadow:0 1px 2px var(--shade)
-}
-.homeActions .personalLinks button{
-  justify-content:flex-start;background:none;box-shadow:none;border:0;margin:0;
-  width:auto;height:auto;aspect-ratio:auto;gap:10px;padding:0 14px;border-radius:10px
-}
-.personalLinks button:hover{background:var(--mint)}
-.personalLinks #day svg{margin-inline:2px}
-.personalLinks #global b{margin-left:auto}
-.personalLinks:before{content:'';background:var(--line);margin-inline:12px;height:1px;order:1}
-.personalLinks #global{order:2}
+.homeActions svg{width:20px;height:20px;color:var(--homeLink);stroke-width:2}
+.homeActions button:hover{border-color:var(--green);background:var(--mint)}
+#newproject svg{stroke-width:2.5}
+.homeActions #global b{margin-left:auto;background:var(--mint);color:var(--deep)}
 #keys{margin-top:10px}
 
 .projectArea{grid-area:grid;background:var(--shelf);border-radius:20px;padding:0 16px 16px;min-width:0}
@@ -189,12 +177,9 @@ main.personal:has(.completedProjects) h1{width:100%}
   }
   .welcome{display:flex;align-items:center;gap:10px;text-align:left;margin-bottom:16px}
   .welcome time{display:none}
-  .homeActions{flex-direction:row;margin-left:auto;gap:7px}
-  .homeActions button{font-size:14px;padding:0 10px;min-height:39px}
-  #keys,.personalLinks{margin:0}
-  .personalLinks{flex-direction:row}
-  .personalLinks:before{height:auto;width:1px;margin:9px 0}
-  .homeActions .personalLinks button{gap:6px;padding:0 11px}
+  .homeActions{display:flex;align-items:center;margin-left:auto;gap:8px}
+  .homeActions button{font-size:14px;gap:7px;padding:0 10px;min-height:40px}
+  #keys{margin:0}
   .week{margin-top:16px}
 }
 @media(max-width:860px){
@@ -204,10 +189,8 @@ main.personal:has(.completedProjects) h1{width:100%}
   .week{order:-1;margin-top:0}
   .activity{margin-top:7px}
   #expandGrid,#keys{display:none}
-  .homeActions button{width:44px;height:44px;padding:0;border-radius:50%}
-  .homeActions span{display:none}
-  .personalLinks span{display:inline}
-  .homeActions .personalLinks button{min-height:42px}
+  .homeActions #newproject{width:42px;padding:0;justify-content:center}
+  #newproject span{display:none}
   .agendaList:not(.showAll) .agendaRow:nth-child(n+3){display:none}
   .week:has(.agendaRow:nth-child(3)) #expandAgenda{display:inline-flex}
   .sectionLabel{margin:0 0 3px}
@@ -220,17 +203,14 @@ main.personal:has(.completedProjects) h1{width:100%}
   .projectArea{padding:0 11px 11px}
 }
 @media(max-width:565px){
-  .welcome{display:grid;grid-template-columns:1fr auto;gap:8px}
+  .welcome{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.18fr);gap:8px}
   .homeActions{display:contents}
-  .personalLinks{grid-column:1/-1}
-  .homeActions .personalLinks button{flex:1;justify-content:center;padding-inline:7px}
-  .homeActions .personalLinks #global{flex:1.45}
-  .personalLinks #global b{margin-left:0}
+  .homeActions #newproject{justify-self:end}
+  .homeActions button{justify-content:center;padding-inline:5px;min-height:42px;gap:5px}
+  .homeActions #global b{margin-left:0}
   .index:not(.has-page){width:92%}
   .projects{grid-template-columns:minmax(0,1fr)}
   .projects>*{min-height:121px}
-  .homeActions{gap:4px}
-  .homeActions button{width:clamp(39px,11vw,44px);height:auto;aspect-ratio:1}
   .welcome h2{font-size:clamp(15px,4.2vw,18px)}
   .projectLink{--pad:15px}
   .projectLinks button{min-width:44px;min-height:44px}

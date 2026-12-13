@@ -1,65 +1,134 @@
-/* Document modes share the same switch and undo controls. */
+/* Reading and writing share a title and a single mode switch. */
 #pageSheet:is(.documentEditor,.reader) form{max-width:780px}
 .documentEditor form>.formTitle{display:none}
-.docDock{
-  --blue:#386fbd;--bar:#e4f0ff;--divide:var(--surface);--tool:32px;
-  position:sticky;top:10px;z-index:5;isolation:isolate;
-  display:flex;align-items:center;justify-self:center;gap:6px;max-width:100%;
-  width:fit-content;padding:6px 11px;background:var(--bar);color:#101820;border-radius:28px;
-  box-shadow:0 0 0 3px var(--surface);margin-bottom:4px
+#pageSheet:is(.reader,.documentEditor) .trail{align-items:center;gap:12px;flex-wrap:wrap}
+#pageSheet .trail #close{margin-right:auto;min-width:0;flex-shrink:1}
+#pageSheet .trail #editDoc{
+  position:relative;flex:none;display:grid;grid-template-columns:repeat(2,34px);gap:0;
+  place-items:center;border:1px solid var(--edge);background:var(--faint);
+  padding:3px;height:36px;border-radius:20px;color:var(--muted)
 }
-[data-theme=dark] .docDock{--bar:#283e58;--blue:#6ba5ef;color:#eef6ff}
-[data-theme=dark] #docTools .trix-button--icon:before{filter:invert(1)}
-.docDock button{color:inherit;flex:none}
-#editDoc{height:var(--tool);gap:8px;padding:0 6px;border-radius:24px}
-#editDoc span{position:relative;width:38px;height:22px;border-radius:26px;background:#788ba2}
-#editDoc span:before{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #16253828}
-#editDoc[aria-checked=true] span{background:var(--blue)}
-#editDoc[aria-checked=true] span:before{translate:16px 0}
-#editDoc:hover span{box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 16%,transparent)}
-#docTools,.docFormats,#docTools .trix-button-row{display:flex;align-items:center;overflow:visible}
-#docTools .trix-button-group,#docTools .trix-button-group-spacer{display:none}
-#docTools .docFormats{border-inline:2px solid var(--divide);padding-inline:7px;margin-right:6px;gap:1px}
-#docTools .trix-button--icon,.docSteps button{
-  height:var(--tool);width:var(--tool);max-width:none;margin:0;padding:0;display:grid;place-items:center;
-  border:0;border-radius:50%;color:inherit;box-shadow:none;background:transparent
+#editDoc:before{
+  content:'';position:absolute;inset:3px auto 3px 3px;width:34px;border-radius:18px;
+  background:var(--green);box-shadow:0 1px 3px var(--shade),inset 0 1px var(--glint)
 }
-#docTools .trix-button--icon:before{inset:0;opacity:1;background-size:19px}
-#docTools :is(.trix-button--icon-attach,[data-trix-action=undo],[data-trix-action=redo]):before{display:none}
-#docTools .trix-button--icon svg{pointer-events:none}
-#docTools .trix-button--icon:focus-visible,.docSteps button:focus-visible{outline:2px solid var(--blue);outline-offset:0}
-#docTools .trix-button--icon:is(:hover,.trix-active),.docSteps button:enabled:hover{background:color-mix(in srgb,var(--blue) 20%,var(--bar))}
-.docSteps{display:flex;align-items:center}
-.docSteps:not(:has(button:not([hidden]))){display:none}
-.reader .docSteps{border-left:2px solid var(--divide);padding-left:6px}
-#redoDoc svg{scale:-1 1}
-.documentEditor .trail{justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
-.docSync{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px 12px;color:var(--muted);font-size:13px}
-.docSync.failed{color:var(--alert);text-align:left;overflow-wrap:anywhere;justify-content:start;padding:9px 12px;border-radius:10px;background:var(--faint)}
+#editDoc[aria-checked=true]:before{translate:100% 0}
+#pageSheet .trail #editDoc svg{position:relative;translate:none}
+#editDoc[aria-checked=false] svg:first-child,#editDoc[aria-checked=true] svg:last-child{color:var(--surface)}
+#pageSheet .trail #editDoc:hover{border-color:var(--green);color:var(--deep)}
+#pageSheet.documentEditor input[name=title]{font-size:clamp(23px,3vw,32px);font-weight:745;line-height:1.26}
+.documentEditor .refHint{margin:-10px 0 0}
+.docSync{display:flex;align-items:center;gap:6px 12px;color:var(--muted);font-size:13px}
+.docSync.failed{
+  order:1;flex-basis:100%;flex-wrap:wrap;color:var(--alert);overflow-wrap:anywhere;
+  padding:9px 12px;border-radius:10px;background:var(--faint)
+}
 .docSync.failed #docStatus{flex-basis:100%}
 .docSync.failed #discardDoc{color:var(--alert)}
+
+/* The formatting strip stays the width of the writing area. */
+.docDock{
+  --tool:34px;position:sticky;top:8px;z-index:5;display:flex;align-items:center;
+  gap:8px;background:var(--faint);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 0 0 4px var(--surface),inset 0 1px var(--glint);padding:5px 7px;
+  margin-bottom:-11px
+}
+#docTools{min-width:0;flex:1}
+#docTools .docFormats{display:flex;justify-content:flex-start;align-items:center;gap:0;overflow:visible}
+#docTools .docFormats .trix-button-group,.docSteps{display:flex;align-items:center;gap:2px;flex:none;border:none;margin:0}
+#docTools .docFormats .trix-button-group+.trix-button-group:before,.docSteps:before{
+  content:'';width:1px;height:18px;background:var(--edge);margin:0 7px
+}
+#docTools .trix-button--icon,.docSteps button{
+  display:grid;place-items:center;flex:none;color:var(--ink);height:var(--tool);width:var(--tool);max-width:none;
+  padding:0;border:0;border-radius:8px;box-shadow:none;background:none;float:none;margin:0
+}
+#docTools .trix-button--icon:before{inset:0;opacity:.87;background-size:19px}
+#docTools :is(.trix-button--icon-attach,[data-trix-attribute=heading1]):before{display:none}
+#docTools .trix-button--icon svg{pointer-events:none}
+#docTools .trix-button--icon:disabled,.docSteps button:disabled{opacity:.34}
+#docTools .trix-button--icon:focus-visible,.docSteps button:focus-visible{outline:2px solid var(--green);outline-offset:0}
+#docTools .trix-button--icon:enabled:hover,.docSteps button:enabled:hover{background:var(--surface);color:var(--green);box-shadow:0 1px 3px var(--shade)}
+#docTools .trix-button--icon.trix-active{background:var(--green);color:var(--surface)}
+#docTools .trix-button--icon.trix-active:before,[data-theme=dark] #docTools .trix-button--icon:before{filter:invert(1);opacity:1}
+[data-theme=dark] #docTools .trix-button--icon.trix-active:before{filter:none}
+#redoDoc svg{scale:-1 1}
 #docTools .trix-dialogs{position:absolute;inset:100% 0 auto}
-#docTools .trix-dialog{background:var(--surface);border:1px solid var(--edge);color:var(--ink);border-radius:14px;box-shadow:0 6px 24px #172f2126;top:calc(100% + 6px);padding:11px;width:100%;margin:0}
+#docTools .trix-dialog{
+  background:var(--surface);border:1px solid var(--edge);color:var(--ink);border-radius:14px;
+  box-shadow:0 6px 24px #172f2126;top:calc(100% + 6px);padding:11px;width:100%;max-width:490px;margin:0
+}
 #docTools .trix-dialog .trix-button-group{display:flex;border:none;margin:0 0 0 auto}
-#docTools .trix-dialog input{background:var(--surface);color:var(--ink);min-width:0;font-size:14px;border:1px solid var(--line);border-radius:8px}
-#docTools .trix-dialog .trix-button{margin:0 0 0 4px;box-shadow:none}
+#docTools .trix-dialog input{background:var(--surface);color:var(--ink);min-width:0;font-size:14px;border:1px solid var(--edge);border-radius:8px}
+#docTools .trix-dialog .trix-button{margin:0 0 0 4px;box-shadow:none;color:var(--green)}
 @media(prefers-reduced-motion:no-preference){
-  #editDoc span{transition:background .18s,box-shadow .18s}
-  #editDoc span:before{transition:translate .22s cubic-bezier(.15,.83,.3,1.3)}
-  .docSteps button:enabled:hover svg{scale:1.13}
+  #editDoc:before{transition:translate .2s cubic-bezier(.15,.83,.3,1)}
+  #editDoc svg{transition:color .16s}
+  .docDock{animation:open-panel .18s ease-out;transform-origin:top}
+  .docSteps button:enabled:hover svg{scale:1.09}
 }
-@media(max-width:620px){
-  .docDock{--tool:30px;gap:2px;padding:6px 8px}
-  #docTools .docFormats{padding-inline:4px;margin-right:2px}
-  #editDoc{padding-inline:3px;gap:6px}
+@media(max-width:730px){
+  .docDock{--tool:31px;gap:4px;padding-inline:5px}
+  #docTools .docFormats .trix-button-group+.trix-button-group:before,.docSteps:before{margin:0 3px}
 }
-@media(max-width:555px){
-  .documentEditor .docDock{border-radius:20px;display:grid;grid-template-columns:1fr auto;justify-items:center;gap:3px 4px}
-  #docTools,#docTools .trix-button-row{display:contents}
-  #docTools .docFormats{grid-row:2;grid-column:1/-1;border:0;border-top:2px solid var(--divide);margin:0;padding:4px 0 0}
-  #editDoc{grid-area:1/1;justify-self:start}
-  .docSteps{grid-area:1/2}
+@media(max-width:640px){
+  .docDock{--tool:clamp(34px,9vw,40px);padding:4px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px 0}
+  #docTools,.docDock #docTools .docFormats{display:contents}
+  #docTools .docFormats .trix-button-group,.docSteps{justify-content:space-around;gap:0}
+  #docTools .docFormats .trix-button-group+.trix-button-group:before,.docSteps:before{display:none}
+  #docTools .trix-button-group--text-tools{grid-area:1/1/2/5}
+  #docTools .trix-button-group--file-tools{grid-area:1/5/2/6}
+  .docSteps{grid-area:1/6/2/8}
+  #docTools .trix-button-group--block-tools{grid-area:2/1/3/4}
+  #docTools .docLists{grid-area:2/4/3/8}
   #docTools .trix-dialog__link-fields{flex-wrap:wrap;row-gap:6px}
   #docTools .trix-dialog input[type=url]{flex-basis:100%;margin:0}
 }
-@media(max-width:350px){.docDock{--tool:28px;padding-inline:5px}}
+@media(max-width:360px){
+  #pageSheet.documentEditor .trail{gap:5px}
+  .docSync{font-size:12px}
+  #pageSheet .trail #close{max-width:calc(100% - 135px)}
+}
+
+/* The image and caption occupy the same space in both modes. Keep the
+   removal action in the caption row, clear of the picture. */
+.richText .docImage,.documentEditor trix-editor .attachment{
+  margin:12px 0;max-width:100%;text-align:center;line-height:1.45
+}
+.richText .docImage a{display:block;width:fit-content;max-width:100%;margin:auto;cursor:zoom-in}
+.docImage img,.documentEditor trix-editor .attachment img{
+  display:block;max-width:100%;min-width:0;height:auto;margin:auto;border-radius:8px
+}
+.documentEditor trix-editor .attachment{
+  --removeSize:34px;display:inline-grid;vertical-align:middle;
+  grid-template-columns:minmax(0,1fr) minmax(0,max-content) var(--removeSize) minmax(0,1fr);
+  align-items:center;width:100%;border-radius:11px
+}
+.documentEditor trix-editor .attachment img{grid-column:2/4;cursor:pointer}
+.documentEditor .attachment:is(:hover,[data-trix-mutable]) img{box-shadow:0 0 0 2px var(--mint)}
+.documentEditor trix-editor .attachment[data-trix-mutable] img{box-shadow:0 0 0 2px var(--green)}
+.docImage figcaption,.documentEditor .attachment__caption{
+  font-size:14px;line-height:1.5;color:var(--muted);margin:7px 0 0;min-width:0;overflow-wrap:anywhere
+}
+.documentEditor .attachment__caption{cursor:text}
+.documentEditor .attachment__caption:not(.attachment__caption--editing){grid-column:1/-1}
+.documentEditor .attachment__caption:has(.attachment__name){display:none}
+.documentEditor .attachment__caption--editing{
+  position:relative;grid-column:2;grid-row:2;display:flex;align-items:center;margin-right:6px;min-width:min(210px,60vw)
+}
+.documentEditor trix-editor .attachment__caption-editor{
+  width:100%;max-width:100%;min-height:30px;line-height:1.5;padding:4px 8px;resize:none;
+  font:inherit;text-align:left;color:var(--ink);border:0;border-radius:6px;
+  background:var(--faint);outline:none;box-shadow:none
+}
+.documentEditor trix-editor .attachment__caption-editor:focus{
+  outline:none;box-shadow:inset 0 0 0 1px var(--green);background:var(--surface)
+}
+.documentEditor .attachment__caption-editor::placeholder{color:var(--muted)}
+.documentEditor trix-editor .attachment__toolbar{
+  grid-column:3;grid-row:2;position:static;width:auto;margin-top:7px;line-height:1
+}
+.imageRemove{width:var(--removeSize);height:var(--removeSize);color:var(--muted)}
+.imageRemove svg{pointer-events:none}
+.imageRemove:is(:hover,:focus-visible){color:var(--alert);background:color-mix(in srgb,var(--alert) 10%,var(--surface))}
+@media(pointer:coarse){.documentEditor trix-editor .attachment{--removeSize:42px}}

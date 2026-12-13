@@ -5,7 +5,16 @@ const Writing=(()=>{
   let serial=0;
   const tags=new Set('div p br h1 h2 h3 strong b i em u s del strike ol ul li blockquote pre code a'.split(' '));
   const htmlText=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-  const isImage=name=>/\.(?:a?png|jpe?g|jfif|gif|webp|avif|bmp)$/i.test(name);
+  const imageTypes=['.png','.apng','.jpg','.jpeg','.jfif','.gif','.webp','.avif','.bmp'];
+  const isImage=name=>imageTypes.some(ext=>name.toLowerCase().endsWith(ext));
+  Trix.config.input.pickFiles=insert=>{
+    const picker=document.createElement('input');
+    picker.type='file';
+    picker.multiple=true;
+    picker.accept=imageTypes.join(',');
+    picker.onchange=()=>insert(picker.files);
+    picker.click();
+  };
   // Only an open document editor owns draft files. Keeping removed files
   // here until it closes lets Trix undo a removal before the first save.
   const drafts=new Map();
@@ -42,17 +51,25 @@ const Writing=(()=>{
     return `<figure class="docImage"><a href="${url}/${encodeURIComponent(title)}" target="_blank" rel="noopener noreferrer">
       <img src="${url}" alt="${htmlText(caption||title)}"></a>${caption?'<figcaption>'+htmlText(caption)+'</figcaption>':''}</figure>`;
   }
-  function saveImage(node,images){
+  function saveImage(node,images,editing){
     const {imageId:id}=JSON.parse(node.dataset.trixAttachment||'{}');
     const image=drafts.get(id);
     if(!image)return '';
     const {caption}=JSON.parse(node.dataset.trixAttributes||'{}');
+    const text=editing?.id===id?editing.text:caption;
     images.set(id,{id,title:image.title});
-    return `<figure data-image="${id}">${htmlText(caption)}</figure>`;
+    return `<figure data-image="${id}">${htmlText(text)}</figure>`;
   }
   function documentMarkup(editor,images=new Map()){
+    // Trix commits the caption on blur. Include the pending text if the
+    // autosave timer runs while the user is still in the caption field.
+    const field=editor.querySelector('.attachment__caption-editor:not(.trix-autoresize-clone)');
+    const editing=field&&{
+      id:JSON.parse(field.closest('figure').dataset.trixAttachment).imageId,
+      text:field.value.replace(/\s/g,' ').trim()
+    };
     const hidden=document.getElementById(editor.getAttribute('input'));
-    return clean(hidden.value,node=>saveImage(node,images));
+    return clean(hidden.value,node=>saveImage(node,images,editing));
   }
   function link(value){
     try{
@@ -131,6 +148,22 @@ const Writing=(()=>{
     if(isImage(e.file.name)&&e.file.size&&e.file.size<=25*1024*1024)return;
     e.preventDefault();
     toast('Use a PNG, JPEG, GIF, WebP, AVIF or BMP image up to 25 MiB.');
+  });
+  document.addEventListener('trix-attachment-before-toolbar',e=>{
+    if(!e.target.closest('.documentEditor'))return;
+    const remove=e.toolbar.querySelector('[data-trix-action="remove"]');
+    remove.type='button';
+    remove.className='imageRemove';
+    remove.setAttribute('aria-label','Remove image');
+    remove.removeAttribute('title');
+    remove.dataset.hint='Remove image';
+    remove.innerHTML=icon('trash',17);
+    remove.onmousedown=ev=>ev.preventDefault();
+    e.toolbar.replaceChildren(remove);
+    queueMicrotask(()=>{
+      const caption=e.target.querySelector('textarea:not(.trix-autoresize-clone)');
+      if(caption)caption.setAttribute('aria-label','Image caption');
+    });
   });
   document.addEventListener('trix-attachment-add',e=>{
     const a=e.attachment;

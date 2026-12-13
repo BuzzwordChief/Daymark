@@ -130,6 +130,10 @@ Object.assign(shape,{
   history:'<path d="M3 10a9 9 0 1 1 2 8M3 4v6h6m3-3v5l3 2"/>',
   expand:'<path d="M14 4h6v6m0-6-7 7M4 14v6h6m-6 0 7-7"/>',
   open:'<path d="M14 3h7v7m0-7L10 14M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>',
+  eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  undo:'<path d="M8 5 3 10l5 5M3 10h11a6 6 0 0 1 6 6v3"/>',
+  heading1:'<path d="M4 5v14m10-14v14M4 12h10m3.5 0 3-2v9" stroke-width="2.4"/>',
+  notebook:'<rect x="5" y="3" width="15" height="18" rx="2"/><path d="M3 7h4M3 12h4M3 17h4M10 8h6m-6 4h4"/>',
   image:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/>',
   lean:'<path d="m9 6 6 6-6 6"/>',
   back:'<path d="m15 6-6 6 6 6"/>',
@@ -497,7 +501,8 @@ function pageForm(title, content, submit, action='Save', extra='', cls='') {
     ${submit?`<footer>${extra}<button type="submit" class="primary">${action}</button><button class="btn" type="button" id="cancel">Cancel</button></footer>`:''}</form>`;
   const form=$('form',sheet);
   const writer=$('.writer',sheet);
-  if(writer)writer.insertAdjacentHTML('beforebegin','<div class="refHint">Mention a project with <kbd>@</kbd> or a card with <kbd>#</kbd></div>');
+  const writingStart=$('.docDock',form)||writer;
+  if(writingStart)writingStart.insertAdjacentHTML('beforebegin','<div class="refHint">Mention a project with <kbd>@</kbd> or a card with <kbd>#</kbd></div>');
   form.onkeydown=e=>{
     if(e.key==='Enter'&&e.target.matches('input[name=title]')&&writer&&!e.ctrlKey&&!e.metaKey&&!e.isComposing){
       e.preventDefault();$('trix-editor',writer).focus();
@@ -1231,9 +1236,9 @@ function drawDocument(doc,edit=false){
     $$('.docLink').forEach((el,i)=>el.onclick=()=>viewCard(links[i]));
     return;
   }
-  pageForm(doc?'Edit document':'New document',DocumentBar.bar(true)+
+  pageForm(doc?'Edit document':'New document',
     field('title','',doc?.title,'maxlength="160" placeholder="Untitled document" aria-label="Document title"')+
-    Writing.field('body','',doc,'Start writing or drop an image…',true)+
+    DocumentBar.bar()+Writing.field('body','',doc,'Start writing or drop an image…',true)+
     `<footer id="deleteDoc" ${doc?'':'hidden'}>${removeButton()}</footer>`,
     null,'','','editor documentEditor');
   $('.trail',sheet).insertAdjacentHTML('beforeend',`<div class="docSync">
