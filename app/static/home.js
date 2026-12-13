@@ -10,11 +10,11 @@ const Home=(()=>{
   function tile(p){
     const open=p.cards.filter(isOpen).length,done=p.cards.filter(c=>c.lane===DONE).length;
     const docs=library(p).length;
-    return `<article class="projectTile" data-project="${esc(p.id)}">
-      <button class="projectLink">
+    const status=states.includes(p.status)?p.status:'';
+    return `<article class="projectTile" data-project="${esc(p.id)}"${status?` data-status="${esc(status)}"`:''}>
+      <button class="projectLink" ${status?`aria-description="${esc(status)}" data-hint="${esc(status)}"`:''}>
         <strong>${esc(p.name)}</strong>
         ${p.description?`<span class="description">${esc(p.description)}</span>`:''}
-        ${states.includes(p.status)?projectStatus(p):''}
       </button>
       <button class="star" type="button" aria-label="${esc(starLabel(p))}" data-hint="${p.starred?'Unstar':'Star'} project" aria-pressed="${!!p.starred}">${icon('star',23)}</button>
       <div class="projectLinks">

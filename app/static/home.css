@@ -37,23 +37,60 @@ main.index.has-page{max-width:930px}
 .homeHead h1{font-size:clamp(20px,1.58vw,24px);letter-spacing:-.04em}
 #expandGrid{position:absolute;right:-2px}
 .projects{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
-.projects>*{
-  min-width:0;position:relative;min-height:clamp(146px,11.9vw,180px);overflow-wrap:anywhere;
+.projectTile{
+  display:grid;min-width:0;position:relative;min-height:clamp(146px,11.9vw,180px);overflow-wrap:anywhere;
   background:var(--surface);border-radius:11px;box-shadow:0 1px 2px var(--shade);border:1px solid var(--paperEdge);
   transition:box-shadow .18s,translate .18s,border-color .18s
 }
 .projects strong{display:block;letter-spacing:-.036em;font-size:clamp(18px,1.4vw,21px);line-height:1.18;font-weight:740}
-.projectTile{display:grid}
 .projectTile:only-child{grid-column:1/-1}
+/* The paper and the printed pattern both carry the status. Keep the corner
+   with the board and document links clear of the print. */
+.projectTile[data-status="On track"]{
+  --dye:#1eb473;
+  --print:repeating-radial-gradient(ellipse 96px 46px at 15% 122%,transparent 0 16px,currentColor 17px 19px,transparent 20px 24px)
+}
+.projectTile[data-status="At risk"]{
+  --dye:#efa300;
+  --print:repeating-linear-gradient(130deg,currentColor 0 8px,transparent 8px 18px)
+}
+.projectTile[data-status="Off track"]{
+  --dye:#eb5547;
+  --print:repeating-linear-gradient(45deg,currentColor 0 3px,transparent 3px 14px),
+          repeating-linear-gradient(-45deg,currentColor 0 3px,transparent 3px 14px)
+}
+.projectTile[data-status="On hold"]{
+  --dye:#9771cf;
+  --print:repeating-linear-gradient(90deg,transparent 0 10px,currentColor 10px 15px,transparent 15px 19px,currentColor 19px 24px,transparent 24px 28px)
+}
+.projectTile[data-status="Complete"]{
+  --dye:#438ceb;
+  --print:repeating-conic-gradient(currentColor 0 25%,transparent 0 50%) left bottom / 24px 24px
+}
+.projectTile[data-status]{
+  --tint:color-mix(in srgb,var(--dye) 14%,var(--surface));
+  background:linear-gradient(165deg,color-mix(in srgb,var(--dye) 6%,var(--surface)),var(--tint) 88%);
+  border-color:color-mix(in srgb,var(--dye) 32%,var(--paperEdge));
+  box-shadow:inset 0 1px var(--glint),0 1px 2px var(--shade);
+  --dimStar:color-mix(in srgb,var(--ink) 17%,var(--tint))
+}
 .projectLink{
+  --pad:17px;
   display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;
-  width:100%;min-width:0;padding:17px 17px 53px;gap:4px;text-align:left;border-radius:inherit;
+  width:100%;min-width:0;padding:var(--pad) var(--pad) 0;gap:4px;text-align:left;border-radius:inherit;
   font-weight:450;line-height:1.35;letter-spacing:-.018em
 }
+/* Use the space below the copy so the print never runs through long names. */
+.projectLink::after{
+  content:"";align-self:stretch;flex:1 0 50px;max-height:98px;
+  margin:auto calc(-1 * var(--pad)) 0;border-radius:inherit;pointer-events:none;
+  color:var(--dye);background:var(--print,none);
+  mask-image:radial-gradient(ellipse 83% 100% at left bottom,#000,transparent 96%);opacity:.36
+}
+[data-theme=dark] .projectLink::after{opacity:.48}
 .projectLink:active:not(:disabled){transform:none}
 .projectLink strong{padding-right:29px;max-width:100%}
 .description{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--ink);font-size:14px;max-width:100%}
-.projectLink .status{position:absolute;left:15px;bottom:13px}
 .star{position:absolute;right:4px;top:6px;width:40px;height:40px;color:var(--dimStar);border-radius:50%}
 .star[aria-pressed=true]{color:#ffbe38}
 .star:hover{color:#e6a51a;scale:1.12}
@@ -62,8 +99,8 @@ main.index.has-page{max-width:930px}
 .projectLinks button{position:relative;min-height:36px;min-width:34px;font-size:13px;color:var(--muted);padding:0 6px;gap:4px;font-weight:530;letter-spacing:-.02em}
 .projectLinks button:hover{background:var(--faint);color:var(--ink)}
 @media(hover:hover){
-  .projects>*:hover{translate:0 -2px;box-shadow:0 4px 9px var(--shade);border-color:color-mix(in srgb,var(--homeLink) 35%,var(--paperEdge))}
-  .projectLink:hover strong{color:var(--homeLink)}
+  .projects .projectTile:hover{translate:0 -2px;box-shadow:0 4px 9px var(--shade);border-color:color-mix(in srgb,var(--dye,var(--homeLink)) 70%,var(--paperEdge))}
+  .projectLink:hover strong{color:color-mix(in srgb,var(--dye,var(--homeLink)) 32%,var(--ink))}
 }
 .sectionLabel{display:flex;gap:12px;align-items:baseline;margin-bottom:10px;flex-wrap:wrap}
 .sectionLabel button{color:var(--muted);font-size:14px;font-weight:475;text-decoration:underline;text-underline-offset:2px}
@@ -134,6 +171,6 @@ main.index.has-page{max-width:930px}
   .homeActions{gap:4px}
   .homeActions button{width:clamp(39px,11vw,44px);height:auto;aspect-ratio:1}
   .welcome h2{font-size:clamp(15px,4.2vw,18px)}
-  .projectLink{padding:14px 15px 54px}
+  .projectLink{--pad:15px}
   .projectLinks button{min-width:44px;min-height:44px}
 }
