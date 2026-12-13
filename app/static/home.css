@@ -44,35 +44,19 @@ main.index.has-page{max-width:930px}
 }
 .projects strong{display:block;letter-spacing:-.036em;font-size:clamp(18px,1.4vw,21px);line-height:1.18;font-weight:740}
 .projectTile:only-child{grid-column:1/-1}
-/* The paper and the printed pattern both carry the status. Keep the corner
-   with the board and document links clear of the print. */
-.projectTile[data-status="On track"]{
-  --dye:#1eb473;
-  --print:repeating-radial-gradient(ellipse 96px 46px at 15% 122%,transparent 0 16px,currentColor 17px 19px,transparent 20px 24px)
-}
-.projectTile[data-status="At risk"]{
-  --dye:#efa300;
-  --print:repeating-linear-gradient(130deg,currentColor 0 8px,transparent 8px 18px)
-}
-.projectTile[data-status="Off track"]{
-  --dye:#eb5547;
-  --print:repeating-linear-gradient(45deg,currentColor 0 3px,transparent 3px 14px),
-          repeating-linear-gradient(-45deg,currentColor 0 3px,transparent 3px 14px)
-}
-.projectTile[data-status="On hold"]{
-  --dye:#9771cf;
-  --print:repeating-linear-gradient(90deg,transparent 0 10px,currentColor 10px 15px,transparent 15px 19px,currentColor 19px 24px,transparent 24px 28px)
-}
-.projectTile[data-status="Complete"]{
-  --dye:#438ceb;
-  --print:repeating-conic-gradient(currentColor 0 25%,transparent 0 50%) left bottom / 24px 24px
-}
+/* A clear area for the title, then a soft tint toward the horizon. */
+.projectTile[data-status="On track"]{--dye:#169660;--light:#70db9d}
+.projectTile[data-status="At risk"]{--dye:#ce8010;--light:#ffcd55}
+.projectTile[data-status="Off track"]{--dye:#dc5347;--light:#ff8c77}
+.projectTile[data-status="On hold"]{--dye:#8560bf;--light:#b498f2}
+.projectTile[data-status="Complete"]{--dye:#337bd1;--light:#80beff}
 .projectTile[data-status]{
-  --tint:color-mix(in srgb,var(--dye) 14%,var(--surface));
-  background:linear-gradient(165deg,color-mix(in srgb,var(--dye) 6%,var(--surface)),var(--tint) 88%);
-  border-color:color-mix(in srgb,var(--dye) 32%,var(--paperEdge));
+  --tint:color-mix(in srgb,var(--light) 12%,var(--surface));
+  background:radial-gradient(ellipse 85% 81% at 12% 110%,color-mix(in srgb,var(--light) 18%,transparent),transparent),
+             linear-gradient(170deg,color-mix(in srgb,var(--light) 2%,var(--surface)),var(--tint));
+  border-color:color-mix(in srgb,var(--dye) 16%,var(--paperEdge));
   box-shadow:inset 0 1px var(--glint),0 1px 2px var(--shade);
-  --dimStar:color-mix(in srgb,var(--ink) 17%,var(--tint))
+  --dimStar:color-mix(in srgb,var(--ink) 15%,var(--tint))
 }
 .projectLink{
   --pad:17px;
@@ -80,14 +64,21 @@ main.index.has-page{max-width:930px}
   width:100%;min-width:0;padding:var(--pad) var(--pad) 0;gap:4px;text-align:left;border-radius:inherit;
   font-weight:450;line-height:1.35;letter-spacing:-.018em
 }
-/* Use the space below the copy so the print never runs through long names. */
-.projectLink::after{
-  content:"";align-self:stretch;flex:1 0 50px;max-height:98px;
-  margin:auto calc(-1 * var(--pad)) 0;border-radius:inherit;pointer-events:none;
-  color:var(--dye);background:var(--print,none);
-  mask-image:radial-gradient(ellipse 83% 100% at left bottom,#000,transparent 96%);opacity:.36
+.projectLandscape{
+  position:relative;align-self:stretch;flex:1 0 51px;max-height:78px;
+  margin:auto calc(-1 * var(--pad)) 0;border-radius:0 0 10px 10px;overflow:hidden;pointer-events:none;
+  color:var(--dye)
 }
-[data-theme=dark] .projectLink::after{opacity:.48}
+.projectLandscape svg{
+  position:absolute;bottom:0;left:0;height:100%;width:auto;max-width:calc(100% - 46px);fill:currentColor;opacity:.84;
+  mask-image:linear-gradient(to right,black 35%,transparent 98%);
+  stroke-linecap:round;stroke-linejoin:round
+}
+.projectLandscape .skyLines,.projectLandscape .hatching{fill:none;stroke:currentColor;stroke-width:1.8;opacity:.72}
+.projectLandscape .hatching{stroke-width:1.2;opacity:.44}
+.projectLandscape .snow{fill:white;opacity:.67}
+[data-theme=dark] .projectTile[data-status]{--light:var(--dye)}
+[data-theme=dark] .projectLandscape{color:color-mix(in srgb,var(--dye) 61%,white)}
 .projectLink:active:not(:disabled){transform:none}
 .projectLink strong{padding-right:29px;max-width:100%}
 .description{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--ink);font-size:14px;max-width:100%}

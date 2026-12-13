@@ -505,7 +505,7 @@ def verify_home(browser, url):
     box=tile.bounding_box()
     tile.click(position={'x': box['width']/2, 'y':box['height']*.68}, delay=100)
     expect(page).to_have_url(url + '#site/overview')
-    surfaces, patterns = set(), set()
+    surfaces, landscapes = set(), set()
     for status in ('On track','At risk','Off track','On hold','Complete'):
         click('#status')
         save('#popup button:has-text("'+status+'")')
@@ -517,13 +517,17 @@ def verify_home(browser, url):
         link = tile.locator('.projectLink')
         expect(link).to_have_attribute('aria-description', status)
         surfaces.add(tile.evaluate('el => getComputedStyle(el).backgroundImage'))
-        patterns.add(link.evaluate("el => getComputedStyle(el,'::after').backgroundImage"))
+        scene = link.locator('.projectLandscape')
+        expect(scene).to_have_attribute('aria-hidden', 'true')
+        expect(scene.locator('svg')).to_be_visible()
+        landscapes.add(scene.evaluate("el => el.querySelector('path').getAttribute('d')"))
         if status != 'Complete':
             link.click(position={'x': 20, 'y': box['height']-22})
             expect(page).to_have_url(url + '#site/overview')
-    assert len(surfaces) == len(patterns) == 5
-    assert 'none' not in surfaces | patterns
+    assert len(surfaces) == len(landscapes) == 5
+    assert 'none' not in surfaces
     expect(loc('[data-project="ops"]')).to_have_css('background-image', 'none')
+    expect(loc('[data-project="ops"] .projectLandscape svg')).to_have_count(0)
     link.hover()
     expect(loc('#tip')).to_be_visible()
     expect(loc('#tip')).to_have_text('Complete')
@@ -588,9 +592,20 @@ def verify_home(browser, url):
     expect(page).to_have_url(url + '#'+page.evaluate('project.id')+'/overview')
     page.keyboard.press('Shift+h')
     expect(loc('.description')).to_have_text('Updated description')
+    page.evaluate("""() => {
+        const p = db.projects.find(project => project.id === 'site');
+        p.name = 'A very long project name '.repeat(5);
+        p.description = 'A description that wraps to another line. '.repeat(3);
+        render();
+    }""")
     for width in (320, 390, 861, 1101, 1500):
         page.set_viewport_size({'width':width, 'height':810})
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
+        assert tile.evaluate("""el => {
+            const text = el.querySelector('.description').getBoundingClientRect();
+            const art = el.querySelector('.projectLandscape svg').getBoundingClientRect();
+            return text.bottom <= art.top && art.height >= 50 && art.bottom <= el.getBoundingClientRect().bottom;
+        }"""), width
     assert not errors, errors
     page.close()
     print('Home, status icons, stars, uploads, quick actions and activity links passed:', url)
