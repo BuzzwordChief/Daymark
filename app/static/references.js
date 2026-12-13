@@ -51,7 +51,7 @@ const References=(()=>{
     // just because the caret moved past the link's trailing space.
     if(doc.getCommonAttributesAtRange([start,start+1]).href)return close();
     const list=[];
-    for(const p of db.projects){
+    for(const p of activeProjects()){
       if(!isCard){
         if(p.name.toLowerCase().includes(term))list.push({label:'@'+p.name,href:'#'+p.id+'/overview',p});
       }else{

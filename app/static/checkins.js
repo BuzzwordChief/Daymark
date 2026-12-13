@@ -68,7 +68,7 @@ const Checkins=(()=>{
   }
   function renderPage(el){
     const owner=ownerOfPage(), global=owner===db;
-    const completed=(global?allCards().map(({c})=>c):owner.cards).filter(c=>c.completed===iso());
+    const completed=(global?allCards(activeProjects()).map(({c})=>c):owner.cards).filter(c=>c.completed===iso());
     const schedules=owner.schedules;
     const count=pending(owner).length;
     el.innerHTML=`<div class="reading routines">

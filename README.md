@@ -26,6 +26,12 @@ On macOS or Linux, use `python3.13 Daymark.pyz`. Daymark opens your browser auto
 - Open **Global check-ins** from All projects, or **Check-ins** within a project. The gear edits questions and frequency. The global default is weekdays. Project check-ins start on demand. Reminders appear inside Daymark.
 - Use the sun or moon in the header to change the theme. PDFs use your browser’s built-in viewer.
 
+## Finishing a project
+
+Set the project status to **Complete** to hide it from the active grid, My day, reminders, recent activity and pins. Find it again under **Completed projects** below the grid or in the **J** menu. Open the project and choose another status to bring it back with its pins and star intact.
+
+To permanently remove a project, open **••• → Edit project → Delete project** and confirm. This deletes the project's contents, including uploaded files. Emails shared with other projects stay available.
+
 ## Data and backups
 
 The default database is `Daymark.sqlite3` in your home directory. Use `--db PATH` to select another file. To create a verified backup, choose a new destination filename.

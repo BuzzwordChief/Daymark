@@ -13,7 +13,7 @@ from uuid import uuid4
 from urllib.parse import quote, unquote, urlsplit
 
 from assets import CONTENT_TYPES, asset
-from boards import DONE, MAYBE, NOT_NOW, maintain, workspace, validate_checkins
+from boards import DONE, MAYBE, NOT_NOW, maintain, workspace, validate_checkins, without_project
 from mailreader import preview
 
 
@@ -61,7 +61,7 @@ def validate_state(data, previous):
         raise ValueError('Invalid theme')
     validate_checkins(data)
     projects = data['projects']
-    if not isinstance(projects, list) or not projects or not isinstance(data['mail'], list):
+    if not isinstance(projects, list) or not isinstance(data['mail'], list):
         raise ValueError('Bad workspace')
     pins = data.get('pins', [])
     if not isinstance(pins, list) or any(type(i) is not int for i in pins):
@@ -206,6 +206,7 @@ class Handler(BaseHTTPRequestHandler):
 
         path = urlsplit(self.path).path
         parts = path.split('/', 3)
+        deletion = re.fullmatch(r'/delete-project/([A-Za-z0-9_-]{1,128})', path)
         if path.startswith('/import/'):
             if len(parts) != 4 or parts[2] not in ('msg', 'eml'):
                 return self.reply('Unknown email import.', status=404)
@@ -217,7 +218,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply('Could not read the message. Try saving it as an Outlook Unicode .msg or .eml file.', status=400)
             mail.update(id=uuid4().hex, date=date.today().isoformat(), modified=time_ns() // 1_000_000,
                         projects=[parts[3]])
-        elif path != '/state' and not path.startswith('/upload/'):
+        elif not deletion and path != '/state' and not path.startswith('/upload/'):
             return self.reply('Unknown operation.', status=404)
 
         with closing(sqlite3.connect(self.server.db)) as db, db:
@@ -226,10 +227,22 @@ class Handler(BaseHTTPRequestHandler):
             if current != rev:
                 return self.reply('Another window changed your workspace. Reload before saving.', status=409)
             previous = json.loads(old)
-            if path == '/state':
+            if path == '/state' or deletion:
                 try:
-                    data = json.loads(payload)
-                    validate_state(data, previous)
+                    request = json.loads(payload)
+                    if deletion:
+                        # A normal save must never be able to drop a project.
+                        # Remove only the confirmed ID from the stored revision.
+                        key = deletion[1]
+                        project = next((p for p in previous['projects'] if p['id'] == key), None)
+                        if not project:
+                            return self.reply('Project not found.', status=404)
+                        if request != {'name': project['name']}:
+                            return self.reply('Project name does not match.', status=400)
+                        data = without_project(previous, key)
+                    else:
+                        data = request
+                        validate_state(data, previous)
                 except (TypeError, ValueError, KeyError, AttributeError, IndexError, RecursionError):
                     return self.reply('Invalid workspace update. Nothing was saved.', status=400)
                 removed = {m['id'] for m in previous['mail']} - {m['id'] for m in data['mail']}

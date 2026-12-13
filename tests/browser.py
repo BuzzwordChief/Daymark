@@ -526,6 +526,14 @@ def verify_home(browser, url):
         expect(loc('#status')).to_have_text(status)
         expect(loc('#status .status svg')).to_be_visible()
         click('#home')
+        if status == 'Complete':
+            expect(tile).to_have_count(0)
+            expect(loc('#pins')).to_be_hidden()
+            expect(loc('.week')).not_to_contain_text('Design homepage hero')
+            expect(loc('.activity')).not_to_contain_text('My project')
+            assert loc('[data-project="ops"]').evaluate("el=>getComputedStyle(el,'::before').content") == 'none'
+            click('#completedProjects')
+            expect(page).to_have_url(url + '#completed-projects')
         expect(tile).to_have_attribute('data-status', status)
         expect(tile.locator('.status')).to_have_count(0)
         link = tile.locator('.projectLink')
@@ -546,10 +554,16 @@ def verify_home(browser, url):
             page.mouse.click(box['x'] + 50, box['y'] + box['height'] + 4)
             expect(page).to_have_url(url + '#site/overview')
     assert len(edges) == 5
-    assert loc('[data-project="ops"]').evaluate("el=>getComputedStyle(el,'::before').content") == 'none'
     link.hover()
     expect(loc('#tip')).to_be_visible()
     expect(loc('#tip')).to_have_text('Complete')
+    link.click()
+    click('#status')
+    save('#popup button:has-text("On track")')
+    click('#home')
+    expect(loc('#completedProjects')).to_have_count(0)
+    expect(loc('.openPin')).to_have_count(2)
+    expect(tile).to_be_visible()
     page.keyboard.press('n')
     expect(loc('select[name=folder]')).to_have_count(0)
     page.fill('input[name=name]', 'Spring')
@@ -760,6 +774,116 @@ def verify_personal(browser, url):
     print('Golden cards, checklist ordering, references, schedules and themes passed:', url)
 
 
+def verify_project_lifecycle(browser, url):
+    page = browser.new_page(reduced_motion='reduce')
+    page.set_default_timeout(5000)
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    loc = page.locator
+
+    def click(selector):
+        loc(selector).first.click()
+
+    def save(selector):
+        with page.expect_response(lambda r: r.request.method == 'POST') as response:
+            click(selector)
+        assert response.value.ok
+
+    def edit():
+        click('#more')
+        click('#popup button:has-text("Edit project")')
+
+    def delete():
+        page.once('dialog', lambda d: d.accept())
+        save('#delete')
+        expect(page).to_have_url(url+'#projects')
+
+    page.goto(url)
+    save('[data-project="site"] .star')
+    click('[data-project="site"] .projectLink')
+    click('[data-go="2"]')
+    click('.configure')
+    loc('[name=cadence]').select_option('daily')
+    save('footer .primary')
+    click('#status')
+    save('#popup button:has-text("Complete")')
+    click('#home')
+    page.reload()
+    expect(loc('#completedProjects')).to_contain_text('(1)')
+    expect(loc('main')).not_to_contain_text('My project')
+    expect(loc('.openPin')).to_have_count(0)
+    click('#day')
+    expect(loc('main')).not_to_contain_text('Project check-in')
+    expect(loc('main')).not_to_contain_text('Design homepage hero')
+    page.keyboard.press('j')
+    expect(loc('#choices')).not_to_contain_text('My project')
+    page.fill('.jumpSearch input', 'homepage hero')
+    expect(loc('#choices')).to_contain_text('No matches')
+    page.fill('.jumpSearch input', 'Completed projects')
+    page.keyboard.press('Enter')
+    expect(page).to_have_url(url+'#completed-projects')
+    page.reload()
+    expect(loc('.projectTile')).to_have_count(1)
+    expect(loc('.star')).to_have_attribute('aria-pressed','true')
+    click('.projectLink')
+    click('#status')
+    save('#popup button:has-text("At risk")')
+    click('#home')
+    expect(loc('.star').first).to_have_attribute('aria-pressed','true')
+    expect(loc('.openPin')).to_have_count(2)
+    expect(loc('.week')).to_contain_text('Project check-in')
+
+    click('.projectLink')
+    edit()
+    prompts = []
+    page.once('dialog', lambda d: (prompts.append(d.message), d.dismiss()))
+    click('#delete')
+    assert 'My project' in prompts[0]
+    expect(loc('#pageSheet')).to_be_visible()
+    page.route('**/delete-project/site', lambda r: r.fulfill(status=409,json='Reload to retry'), times=1)
+    page.once('dialog', lambda d: d.accept())
+    click('#delete')
+    expect(loc('#toast')).to_have_text('Reload to retry')
+    expect(loc('input[name=name]')).to_have_value('My project')
+    delete()
+    expect(loc('.projectTile')).to_have_count(2)
+    page.go_back()
+    expect(page).to_have_url(url+'#projects')
+    expect(loc('.projecthead')).to_have_count(0)
+    page.reload()
+    expect(loc('.projectTile')).to_have_count(2)
+    for pid in ('app','ops'):
+        click(f'[data-project="{pid}"] .projectLink')
+        click('#status')
+        save('#popup button:has-text("Complete")')
+        click('#home')
+    expect(loc('.projectTile')).to_have_count(0)
+    expect(loc('#completedProjects')).to_contain_text('(2)')
+    for pid in ('app','ops'):
+        click('#completedProjects')
+        click(f'[data-project="{pid}"] .projectLink')
+        edit()
+        delete()
+    page.reload()
+    expect(loc('#completedProjects,.projectTile')).to_have_count(0)
+    expect(loc('.projects')).to_contain_text('Create a project')
+    click('#global')
+    click('.answer')
+    page.locator('trix-editor').first.click()
+    page.keyboard.type('Global notes')
+    save('footer .primary')
+    expect(loc('.entry')).to_contain_text('Global notes')
+    click('#home')
+    click('#newproject')
+    page.fill('input[name=name]', 'Fresh start')
+    save('footer .primary')
+    page.reload()
+    expect(loc('h1')).to_have_text('Fresh start')
+    assert not errors, errors
+    page.close()
+    print('Project completion, reopening, deletion and empty workspace passed:', url)
+
+
 def run_checks(browser, *checks):
     with tempfile.TemporaryDirectory() as work:
         database = Path(work) / 'test.sqlite3'
@@ -779,6 +903,7 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel='chrome',headless=True)
         try:
+            run_checks(browser, verify_project_lifecycle)
             run_checks(browser, verify_graph_and_filters)
             run_checks(browser, verify_home)
             run_checks(browser, verify_personal)

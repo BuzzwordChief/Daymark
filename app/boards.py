@@ -21,6 +21,22 @@ def workspace():
                 checks=[], schedules=[default_schedule(True)], theme='system')
 
 
+def without_project(data, project_id):
+    """Keep shared messages, but don't recover deliberately deleted mail."""
+    projects = [p for p in data['projects'] if p['id'] != project_id]
+    mail = []
+    for message in data['mail']:
+        owners = message.get('projects', [])
+        if project_id not in owners:
+            mail.append(message)
+            continue
+        remaining = [key for key in owners if key != project_id]
+        if remaining:
+            mail.append(dict(message, projects=remaining))
+    # maintain() prunes pins against the remaining card IDs.
+    return dict(data, projects=projects, mail=mail)
+
+
 def validate_checkins(owner):
     schedules = owner.get('schedules', [])
     if not isinstance(schedules, list) or not isinstance(owner.get('checks', []), list):
@@ -92,7 +108,7 @@ def maintain(data, today=None):
                 card.setdefault('golden', True)
             # Give old cards a fresh grace period. Do not invent a filing date.
             card.setdefault('active', stamp)
-            if days and card['lane'] not in (NOT_NOW, DONE):
+            if project.get('status') != 'Complete' and days and card['lane'] not in (NOT_NOW, DONE):
                 if (today - date.fromisoformat(card['active'])).days >= days:
                     card.update(lane=NOT_NOW, archived=stamp, active=stamp, automatic=True)
     return data

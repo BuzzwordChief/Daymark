@@ -1,7 +1,8 @@
 'use strict';
 
 const Home=(()=>{
-  const ordered=()=>db.projects.toSorted((a,b)=>Number(!!b.starred)-Number(!!a.starred));
+  const ordered=(completed=false)=>db.projects.filter(p=>isComplete(p)===completed)
+    .sort((a,b)=>Number(!!b.starred)-Number(!!a.starred));
   const starLabel=p=>(p.starred?'Unstar ':'Star ')+p.name;
   // The picker is inside the project. Give feedback once, on the next visit home.
   const changedStatuses=new Set();
@@ -26,9 +27,10 @@ const Home=(()=>{
       </div>
     </article>`;
   }
-  function drawGrid(){
-    const items=ordered();
-    $('.projects').innerHTML=items.map(tile).join('');
+  function drawGrid(completed=false){
+    const items=ordered(completed);
+    $('.projects').innerHTML=items.map(tile).join('')||
+      `<p class="empty">${completed?'No completed projects.':db.projects.length?'No active projects.':'Create a project to get started.'}</p>`;
     $$('.projectTile').forEach((el,i)=>{
       const p=items[i];
       if(changedStatuses.delete(p.id)&&!reduced())el.classList.add('statusChanged');
@@ -37,7 +39,7 @@ const Home=(()=>{
       $('.tileDocs',el).onclick=()=>go(3,p);
       $('.star',el).onclick=async()=>{
         if(!await commit(()=>p.starred=!p.starred,{keepBindings:true}))return;
-        drawGrid();
+        drawGrid(completed);
         const button=$('[data-project="'+p.id+'"] .star');
         button.focus({preventScroll:true});
         if(p.starred)button.scrollIntoView({block:'nearest'});
@@ -54,7 +56,8 @@ const Home=(()=>{
       const at=item.modified||Date.parse(day+'T00:00:00');
       if(Number.isFinite(at))events.push({at,day:item.modified?null:day,kind,action,title,owner,open});
     }
-    for(const p of db.projects){
+    const active=activeProjects();
+    for(const p of active){
       for(const c of p.cards){
         if(c.automatic&&c.lane===NOT_NOW)continue;
         const done=c.lane===DONE;
@@ -67,7 +70,7 @@ const Home=(()=>{
       if(p.history.length)add(p.history[0],'Hill chart','Updated','Hill chart',p.name,()=>openView('history',null,{},p));
       if(p.created)add({modified:p.created},'projects','Created',p.name,'',()=>go(1,p));
     }
-    for(const owner of [db,...db.projects]){
+    for(const owner of [db,...active]){
       for(const c of owner.checks)add(c,'Check-ins','Answered',c.title||'Check-in',owner.name||'Global',()=>Checkins.open(owner,c));
     }
     return events.sort((a,b)=>b.at-a.at);
@@ -116,8 +119,16 @@ const Home=(()=>{
     button.setAttribute('aria-expanded',String(expanded));
     button.textContent=expanded?'Show less':'View all';
   }
+  function renderCompleted(el){
+    el.innerHTML=`<section class="completedProjects">
+      ${db.projects.some(isComplete)?'<p>To reopen a project, choose a different status in its header.</p>':''}
+      <div class="projects"></div>
+    </section>`;
+    drawGrid(true);
+  }
   function render(el){
     const rows=upcoming(),events=activity();
+    const count=db.projects.filter(isComplete).length;
     el.innerHTML=`
       <section class="welcome" aria-label="Workspace">
         <h2 id="greeting">${greeting()}</h2>
@@ -135,6 +146,7 @@ const Home=(()=>{
           ${control('expandGrid','Expand projects','expand','icon')}
         </div>
         <div class="projects"></div>
+        ${count?`<button class="link" id="completedProjects">Completed projects (${count}) ${icon('lean',15)}</button>`:''}
       </section>
       <aside class="week">
         <div class="sectionLabel"><h2>Coming up</h2>
@@ -148,6 +160,7 @@ const Home=(()=>{
       </aside>`;
     for(const button of $$('.homeActions button'))button.dataset.hint=button.getAttribute('aria-label');
     $('#newproject').onclick=()=>projectForm(true);
+    if(count)$('#completedProjects').onclick=()=>go(7);
     $('#day').onclick=()=>go(5);
     $('#global').onclick=()=>go(4);
     $('#keys').onclick=showKeys;
@@ -168,5 +181,5 @@ const Home=(()=>{
     drawGrid();
     bindAgenda(el,rows);
   }
-  return {render,ordered,statusChanged,refreshClock,snapshot,restore};
+  return {render,renderCompleted,ordered,statusChanged,refreshClock,snapshot,restore};
 })();

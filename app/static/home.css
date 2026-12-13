@@ -37,6 +37,14 @@ main.index.has-page{max-width:930px}
 .homeHead h1{font-size:clamp(20px,1.58vw,24px);letter-spacing:-.04em}
 #expandGrid{position:absolute;right:-2px}
 .projects{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 11px;padding-bottom:6px}
+.projects>.empty{grid-column:1/-1;text-align:center;padding:24px 0}
+#completedProjects{display:flex;margin:14px auto -6px;min-height:32px;color:var(--muted);font-size:13px;font-weight:520}
+#completedProjects:hover{color:var(--homeLink)}
+main.personal:has(.completedProjects){min-height:0}
+main.personal:has(.completedProjects) h1{width:100%}
+.completedProjects>p{text-align:center;color:var(--muted);margin:0 auto 24px}
+.completedProjects .projects{grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:22px 15px}
+.completedProjects .projectTile:only-child{width:min(360px,100%);justify-self:center}
 .projects strong{display:block;letter-spacing:-.036em;font-size:clamp(18px,1.4vw,21px);line-height:1.18;font-weight:740}
 .projectTile{
   display:grid;min-width:0;position:relative;isolation:isolate;overflow-wrap:anywhere;

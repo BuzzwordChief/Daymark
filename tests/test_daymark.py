@@ -116,6 +116,67 @@ class DaymarkTest(unittest.TestCase):
         self.assertEqual(saved['hills'][0]['pos'], 99)
         self.assertEqual(saved['history'][0]['hills'][0]['pos'], before)
 
+    def test_completed_project_keeps_cards_pins_and_files_on_restart(self):
+        state = self.request('state')['data']
+        project = state['projects'][0]
+        project.update(status='Complete', starred=True)
+        project['cards'][0]['active'] = '2020-01-01'
+        saved = self.request('state', json.dumps(state).encode())
+        self.initialize(self.path)
+        self.assertEqual(self.request('state'), saved)
+        self.assertEqual(saved['data'], state)
+        self.assertTrue(self.request('preview/test-pdf').startswith(b'%PDF'))
+
+    def test_project_removal_requires_explicit_request_and_matching_revision(self):
+        before = self.request('state')
+        state = copy.deepcopy(before['data'])
+        state['projects'].pop(0)
+        self.request('state', json.dumps(state).encode(), status=400)
+        body = b'{"name":"My project"}'
+        self.request('delete-project/site', body, status=409, rev=1)
+        self.request('delete-project/site', b'{"name":"App"}', status=400)
+        self.request('delete-project/unknown', body, status=404)
+        self.request('delete-project/site', body, status=403, origin='https://other.invalid')
+        self.assertEqual(self.request('state'), before)
+        self.assertTrue(self.request('download/test-pdf'))
+
+    def test_delete_owns_only_project_files_and_unshared_mail(self):
+        raw = fixture_msg()
+        state = self.request('import/msg/site', raw)['data']
+        shared = state['mail'][0]['id']
+        state['mail'][0]['projects'].append('app')
+        self.request('state', json.dumps(state).encode(), rev=1)
+        result = self.request('import/eml/site', b'Subject: Project mail\r\n\r\nTest', rev=2)
+        private = result['data']['mail'][0]['id']
+        result = self.request('upload/ops/keep.txt', b'keep', rev=3)
+        kept_file = result['data']['projects'][2]['files'][0]['id']
+        saved = self.request('delete-project/site', b'{"name":"My project"}', rev=4)
+        self.assertEqual(saved['rev'], 5)
+        self.assertEqual(saved['data']['projects'], result['data']['projects'][1:])
+        self.assertEqual(saved['data']['pins'], [])
+        self.assertEqual(saved['data']['next'], state['next'])
+        self.assertEqual([m['id'] for m in saved['data']['mail']], [shared, 'unlinked'])
+        self.assertEqual(saved['data']['mail'][0]['projects'], ['app'])
+        self.request('original/'+private, status=404)
+        self.request('download/test-pdf', status=404)
+        self.assertEqual(self.request('original/'+shared), raw)
+        self.assertEqual(self.request('download/'+kept_file), b'keep')
+        self.initialize(self.path)
+        self.assertEqual(self.request('state'), saved)
+
+    def test_delete_last_project_keeps_global_workspace(self):
+        state = self.request('state')['data']
+        state.update(theme='dark', checks=[dict(id='global', date='2026-01-01', focus='Keep')])
+        self.request('state', json.dumps(state).encode())
+        for rev, project in enumerate(state['projects'], 1):
+            saved = self.request('delete-project/'+project['id'],
+                                 json.dumps({'name':project['name']}).encode(), rev=rev)
+        self.initialize(self.path)
+        self.assertEqual(self.request('state'), saved)
+        self.assertEqual(saved['data'], dict(state, projects=[], mail=[], pins=[]))
+        saved['data']['theme'] = 'light'
+        self.request('state', json.dumps(saved['data']).encode(), rev=4)
+
     def test_idle_cards_move_to_not_now_on_restart(self):
         from datetime import date, timedelta
         state = self.request('state')['data']

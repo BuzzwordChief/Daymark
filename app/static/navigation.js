@@ -2,8 +2,8 @@
 // Each history entry describes one screen. Store IDs and layout here, never
 // closures, message bodies, editor HTML or file bytes. Re-read records on Back.
 // Preserve page numbers in existing browser histories.
-const slugs={0:'board',1:'overview',2:'check-ins',3:'docs',4:'global-check-ins',5:'my-day',6:'projects'};
-const pages={0:'Board',1:'Overview',2:'Check-ins',3:'Docs',4:'Global check-ins',5:'My day',6:'All projects'};
+const slugs={0:'board',1:'overview',2:'check-ins',3:'docs',4:'global-check-ins',5:'my-day',6:'projects',7:'completed-projects'};
+const pages={0:'Board',1:'Overview',2:'Check-ins',3:'Docs',4:'Global check-ins',5:'My day',6:'All projects',7:'Completed projects'};
 let afterReturn='',view=null, docsTab='All', entryNumber=0, restoring=false, chartNote=null;
 const chartViews=new Set(['chart-update','edit-scope','new-scope']);
 const tabNames=['All','Documents','Emails','Files'];
@@ -32,9 +32,9 @@ function route(){
   return '#'+prefix+view.kind+id;
 }
 function snapshot(){
-  return {daymark:true,version:2,entryNumber,page,project:project.id,filter,query,scopeFilter,
+  return {daymark:true,version:2,entryNumber,page,project:project?.id,filter,query,scopeFilter,
     view,docsTab,home:page===6?Home.snapshot():undefined,y:scrollY,x:$('.board')?.scrollLeft||0,
-    lanes:folded.has(project.id)?[...folded.get(project.id)]:null};
+    lanes:project&&folded.has(project.id)?[...folded.get(project.id)]:null};
 }
 function remember(){
   history.replaceState(snapshot(),'',route());
@@ -83,7 +83,7 @@ function visit(index,p,next,scope=''){
   const from=screenTitle();
   remember();
   const old=route();
-  if(!next||page!==index||project.id!==p.id)changePage(index,p,scope);
+  if(!next||page!==index||project?.id!==p?.id)changePage(index,p,scope);
   view=next?{...next,from}:null;
   if(route()!==old){
     entryNumber++;
@@ -134,11 +134,20 @@ function loadRoute(direction='next'){
   const state=history.state?.version===2&&Object.hasOwn(slugs,history.state.page)?history.state:null;
   if(state){
     entryNumber=state.entryNumber;
-    project=db.projects.find(p=>p.id===state.project)||dest.p;
+    project=db.projects.find(p=>p.id===state.project);
+    // A previous history entry can belong to a deleted project. Never
+    // replay its board or edit form against a different project.
+    if(!project&&state.page<4){
+      changePage(6,db.projects[0]);
+      paint(direction);
+      remember();
+      return true;
+    }
+    project??=dest.p;
     page=state.page;
     docsTab=state.docsTab||'All';
     filter=state.filter||'';query=state.query||'';scopeFilter=state.scopeFilter||'';
-    if(state.lanes)folded.set(project.id,new Set(state.lanes));
+    if(state.lanes&&project&&project.id===state.project)folded.set(project.id,new Set(state.lanes));
     // Retired screens in a restored tab belong to the underlying board or home.
     view=state.view&&Object.hasOwn(defaultPage,state.view.kind)?state.view:null;
   }else{

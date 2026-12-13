@@ -46,6 +46,8 @@ const date = (d, long=false) => new Date(d+'T12:00:00').toLocaleDateString('en-U
 const when = d => d===iso()?'Today':d===iso(1)?'Tomorrow':d===iso(-1)?'Yesterday':date(d);
 const NOT_NOW=-1,MAYBE=0,DONE=3;
 const isOpen=c=>c.lane!==NOT_NOW&&c.lane!==DONE;
+const isComplete=p=>p.status==='Complete';
+const activeProjects=()=>db.projects.filter(p=>!isComplete(p));
 const columns=p=>[
   {id:NOT_NOW,name:'Not now',color:'later'},
   {id:MAYBE,name:'Maybe?',color:'todo'},
@@ -61,7 +63,7 @@ const folded=new Map();
 let filteredView=null;
 const dayCount=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000);
 function remaining(c,p=project){
-  return p.archiveDays&&isOpen(c)?p.archiveDays-dayCount(iso(),c.active):Infinity;
+  return !isComplete(p)&&p.archiveDays&&isOpen(c)?p.archiveDays-dayCount(iso(),c.active):Infinity;
 }
 function archiveNotice(days,short=false){
   if(days<=0)return 'Due for auto-archive';
@@ -212,7 +214,7 @@ function load(payload) {
   rev=payload.rev;
   project=db.projects.find(p=>p.id===project?.id) || db.projects[0];
 }
-async function commit(change,{path='/state',file=null,keepBindings=false,onError=toast}={}) {
+async function commit(change,{path='/state',body=null,keepBindings=false,onError=toast}={}) {
   if(busy){onError('Still saving the previous change.');return false}
   busy=true;
   const previous=project, previousPage=page;
@@ -229,7 +231,7 @@ async function commit(change,{path='/state',file=null,keepBindings=false,onError
   try {
     change();
     autoArchive();
-    const res=await fetch(path,{method:'POST',headers:{'X-Daymark':'local','If-Match':rev},body:file||JSON.stringify(db)});
+    const res=await fetch(path,{method:'POST',headers:{'X-Daymark':'local','If-Match':rev},body:body??JSON.stringify(db)});
     if(!res.ok){
       const reason=await res.json().catch(()=>null);
       throw Error(typeof reason==='string'?reason:'Save failed (HTTP '+res.status+'). Try again.');
@@ -299,12 +301,18 @@ function drawProjectStatus(){
 async function setProjectStatus(status){
   const p=project;
   if(p.status===status)return $('#status').focus({preventScroll:true});
+  const reopening=isComplete(p);
   // Keep the board mounted so changing status preserves a quick-add draft.
-  if(!await commit(()=>p.status=status,{keepBindings:true}))return;
+  if(!await commit(()=>{
+    p.status=status;
+    // Time spent out of sight shouldn't immediately move cards to NOT NOW.
+    if(reopening)for(const card of p.cards)if(remaining(card,p)<=0)card.active=iso();
+  },{keepBindings:true}))return;
   Home.statusChanged(p.id);
   drawProjectStatus();
+  drawPins();
   $('#status').focus({preventScroll:true});
-  toast('Status updated');
+  toast(isComplete(p)?'Moved to Completed projects':reopening?'Project reopened':'Status updated');
 }
 const checkTitle=()=>project.schedules.some(s=>s.cadence!=='paused')?'Check in':'Check-ins';
 function render(){
@@ -346,7 +354,7 @@ function render(){
     b.onclick=()=>go(+b.dataset.go);
   });
   if(!view||view.kind==='chart-update'){
-    const screens={0:board,1:overview,2:Checkins.renderPage,3:docs,4:Checkins.renderPage,5:myDay,6:Home.render};
+    const screens={0:board,1:overview,2:Checkins.renderPage,3:docs,4:Checkins.renderPage,5:myDay,6:Home.render,7:Home.renderCompleted};
     screens[page]($('.content'));
   }
   drawPins();
@@ -371,7 +379,7 @@ async function switchTheme(){
   if(!await saving)applyTheme();
 }
 function upcoming(single){
-  const owners=single?[single]:[db,...db.projects];
+  const owners=single?[single]:[db,...activeProjects()];
   const rows=[];
   for(const p of owners){
     for(const c of p.cards||[]){
@@ -410,7 +418,7 @@ function agendaPreview(rows){
     ${agendaHTML(rows)}</details>`;
 }
 function myDay(el){
-  const active=db.projects.flatMap(p=>p.cards.map(c=>({p,c}))).filter(({c})=>isOpen(c));
+  const active=allCards(activeProjects()).filter(({c})=>isOpen(c));
   const due=active.filter(({c})=>c.due&&c.due<=iso()).sort((a,b)=>a.c.due.localeCompare(b.c.due));
   const checkups=upcoming().filter(row=>row.check);
   const later=active.filter(item=>item.c.lane!==MAYBE&&!due.includes(item));
@@ -462,8 +470,17 @@ document.addEventListener('pointerdown',e=>{
   if(!pop.contains(e.target)&&!menuAnchor?.contains(e.target))closeMenu();
 });
 const jump=$('#jump'),pins=$('#pins');
-const allCards=()=>db.projects.flatMap(p=>p.cards.map(c=>({p,c})));
+const allCards=(projects=db.projects)=>projects.flatMap(p=>p.cards.map(c=>({p,c})));
 const findCard=id=>allCards().find(pair=>pair.c.id===id);
+function visiblePins(){
+  // Keep the original order in SQLite so reopening restores pins in place.
+  const wanted=new Set(db.pins),matches=new Map();
+  if(!wanted.size)return [];
+  for(const p of activeProjects()){
+    for(const c of p.cards)if(wanted.has(c.id))matches.set(c.id,{p,c});
+  }
+  return db.pins.map(id=>matches.get(id)).filter(Boolean);
+}
 let collapsedPins=false;
 function closeJump(){
   jump.hidden=true;
@@ -495,7 +512,9 @@ function toggleJump(){
     add('Go to','All projects','projects',()=>go(6),'Home');
     add('Go to','Global check-ins','Check-ins',()=>go(4));
     add('Go to','My day','sun',()=>go(5),'Due & open cards');
-    for(const p of Home.ordered())add('Projects',p.name,p.starred?'star':'projects',()=>go(1,p),p.status||'',p.description||'');
+    if(db.projects.some(isComplete))add('Go to','Completed projects','done',()=>go(7));
+    const projects=Home.ordered(page===7);
+    for(const p of projects)add('Projects',p.name,p.starred?'star':'projects',()=>go(1,p),p.status||'',p.description||'');
     if(page<4){
       for(const i of [1,0,2,3])add(project.name,pages[i],i===1?'Hill chart':pages[i],()=>go(i));
       add('Actions','Add a card','plus',()=>cardForm(),project.name);
@@ -505,14 +524,15 @@ function toggleJump(){
     }
     add('Actions','New project','plus',()=>projectForm(true));
     add('Actions','Keyboard shortcuts','help',showKeys,'?');
-    for(const id of db.pins){
-      const pair=findCard(id);
-      if(pair)add('Pinned',pair.c.title,'pin',()=>viewCard(pair.c,pair.p),pair.p.name,['#'+id,pair.c.body,pair.c.label,pair.c.golden?'golden ticket':''].join(' '));
+    const pinned=new Set();
+    for(const {p,c} of visiblePins()){
+      pinned.add(c.id);
+      add('Pinned',c.title,'pin',()=>viewCard(c,p),p.name,['#'+c.id,c.body,c.label,c.golden?'golden ticket':''].join(' '));
     }
     const q=input.value.trim().toLowerCase();
     if(q){
-      for(const p of db.projects){
-        for(const c of p.cards)if(!db.pins.includes(c.id))add('Cards',c.title,'Board',()=>viewCard(c,p),p.name,[c.body,'#'+c.id,c.label,c.golden?'golden ticket':''].join(' '));
+      for(const p of projects){
+        for(const c of p.cards)if(!pinned.has(c.id))add('Cards',c.title,'Board',()=>viewCard(c,p),p.name,[c.body,'#'+c.id,c.label,c.golden?'golden ticket':''].join(' '));
         for(const {item,kind,open} of library(p))add('Docs & files',item.title,kind==='Emails'?'mail':'Docs',()=>open(),p.name,[item.body,item.sender].join(' '));
         for(const c of p.checks)add('Check-ins',c.title||date(c.date,true),'Check-ins',()=>checkForm(c,p),p.name,Checkins.summary(c));
       }
@@ -595,10 +615,10 @@ async function togglePin(id){
   }
   drawPins(expanded);
   animatePin(id);
-  toast(on?'Unpinned':'Pinned to the bottom');
+  toast(on?'Unpinned':isComplete(findCard(id).p)?'Pin saved for when you reopen the project':'Pinned to the bottom');
 }
 function drawPins(expanded=false){
-  const entries=db.pins.map(findCard).filter(Boolean);
+  const entries=visiblePins();
   const shut=!expanded&&(collapsedPins||!!(sheet.open||view||editHills)||window.matchMedia?.('(max-width: 640px)').matches);
   pins.className=shut?'shut':'';
   pins.innerHTML=`<button id="pinToggle" aria-expanded="${!shut}" title="Show or hide pinned cards">${icon('pin',18)}Pinned <b>${entries.length}</b></button>
@@ -748,7 +768,24 @@ function drawProjectForm(create) {
       }
       Object.assign(project,{name:name.trim(),description:description.trim()});
     },create?'Project created':'Project updated');
-  },create?'Create project':'Save');
+  },create?'Create project':'Save',create?'':removeButton('Delete project'));
+  if(!create)$('#delete').onclick=deleteProject;
+}
+async function deleteProject(){
+  const {id,name}=project;
+  if(busy||!confirm(`Permanently delete “${name}”?
+
+This removes its cards, hill charts, check-ins, docs, files and emails. Emails shared with other projects will stay.
+
+This can’t be undone.`))return;
+  if(!await commit(()=>{},{path:'/delete-project/'+encodeURIComponent(id),body:JSON.stringify({name})}))return;
+  folded.delete(id);
+  filteredView=null;
+  sheet.dirty=false;
+  changePage(6,project);
+  paint('back');
+  remember();
+  toast('Project deleted');
 }
 function cardHTML(c) {
   const days=remaining(c),done=c.lane===DONE,sender=db.mail.find(m=>m.id===c.mail)?.sender;
@@ -1108,8 +1145,8 @@ function expand(type,html){
   el.dataset.type=type;
   el.innerHTML=html;
 }
-function removeButton(){
-  return `<button type="button" class="danger push" id="delete">${icon('trash',16)}Delete</button>`;
+function removeButton(label='Delete'){
+  return `<button type="button" class="danger push" id="delete">${icon('trash',16)}${esc(label)}</button>`;
 }
 function remove(item,change){
   if(confirm('Permanently delete this '+item+'?'))save(change,'Deleted');
@@ -1403,7 +1440,7 @@ function mailBody(m){
 }
 function drawEmail(m){
   const linked=project.cards.filter(c=>c.mail===m.id);
-  const other=db.projects.filter(p=>!m.projects.includes(p.id));
+  const other=activeProjects().filter(p=>!m.projects.includes(p.id));
   pageForm(m.title,`<b>${esc(m.sender)}</b>${mailBody(m)}
     ${linked.map(c=>`<button class="link mailcard" type="button">${icon('Board')}#${c.id} ${esc(c.title)}</button>`).join('')}
     ${other.length?`<details class="properties"><summary>Move email to another project</summary><div class="row filing">${select('destination','',other.map(p=>[p.id,p.name]),other[0].id)}<button type="button" class="btn" id="fileProject">Move</button></div></details>`:''}
@@ -1439,7 +1476,7 @@ async function ingest(files,destination){
         break;
       }
       const path=ext?'/import/'+ext+'/'+destination.id:'/upload/'+destination.id+'/'+encodeURIComponent(file.name);
-      if(!await commit(()=>{},{path,file,onError:reason=>{error=reason}}))break;
+      if(!await commit(()=>{},{path,body:file,onError:reason=>{error=reason}}))break;
       count++;
     }
   }finally{main.inert=false}
