@@ -8,6 +8,8 @@ Browser screenshots — [Projects](Daymark-projects.png) · [Overview](Daymark-o
 
 ## Start on Windows
 
+Sign in to GitHub, open [Build Daymark](https://github.com/BuzzwordChief/Daymark/actions/workflows/build-pyz.yml), select a run, and download **Daymark.pyz** from **Artifacts**. Each commit in a push is built and tested separately. Earlier commits in the same push use `Daymark-<short SHA>.pyz`. Rename one to `Daymark.pyz` to use the commands below.
+
 Copy `Daymark.pyz` to your computer. From PowerShell in that folder, run
 
 ```powershell

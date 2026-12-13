@@ -1,0 +1,61 @@
+name: Build Daymark
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  commits:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    outputs:
+      shas: ${{ steps.list.outputs.shas }}
+    steps:
+      - name: List pushed commits or the manually selected revision
+        id: list
+        run: |
+          shas=$(jq -c '[.commits[]?.id, env.GITHUB_SHA] | unique' "$GITHUB_EVENT_PATH")
+          echo "shas=$shas" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: commits
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: ${{ fromJSON(needs.commits.outputs.shas) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Build and test the zipapp
+        id: package
+        env:
+          COMMIT: ${{ matrix.sha }}
+        run: |
+          python -B build.py
+          python -B -m unittest discover -s tests
+          python -B Daymark.pyz --help
+
+          # Raw artifacts take their name from the file. Keep the push tip easy to run.
+          file=Daymark.pyz
+          if [[ "$COMMIT" != "$GITHUB_SHA" ]]; then
+            file="Daymark-${COMMIT:0:12}.pyz"
+            mv Daymark.pyz "$file"
+          fi
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.package.outputs.file }}
+          archive: false
+          if-no-files-found: error
