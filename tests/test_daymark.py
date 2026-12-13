@@ -376,6 +376,51 @@ class DaymarkTest(unittest.TestCase):
                 self.assertIn(b'X-Content-Type-Options: nosniff',headers)
                 self.assertEqual(body,content)
 
+    def test_document_undo_timeline(self):
+        def write(title,rev,project='site'):
+            value = dict(id='brief',title=title,body='Text '+title,date='2026-03-19',
+                         rich={'body': '<div><strong>Text '+title+'</strong></div>'})
+            return self.request('document/'+project+'/brief',json.dumps(value).encode(),rev=rev)
+
+        def brief(state):
+            return state['data']['projects'][0]['docs'][0]
+
+        original = self.request('state')
+        first = write('First',0)
+        second = write('Second',1)
+        self.assertEqual(second['versions'],[['site','brief',1,0]])
+        # A document with the same id in another project owns its own history.
+        write('Other',2,'app')
+        self.request('history/site/brief/undo',b'{}',rev=2,status=409)
+        self.initialize(self.path)
+        undone = self.request('history/site/brief/undo',b'{}',rev=3)
+        self.assertEqual(brief(undone)['rich'],brief(first)['rich'])
+        self.assertEqual(undone['data']['projects'][1]['docs'][0]['title'],'Other')
+        self.initialize(self.path)
+        restored = self.request('history/site/brief/redo',b'{}',rev=4)
+        self.assertEqual(brief(restored)['title'],'Second')
+        self.request('history/site/brief/undo',b'{}',rev=5)
+        initial = self.request('history/site/brief/undo',b'{}',rev=6)
+        self.assertEqual(brief(initial)['body'],brief(original)['body'])
+        self.request('history/site/brief/undo',b'{}',rev=7,status=404)
+        branch = write('New path',7)
+        self.request('history/site/brief/redo',b'{}',rev=8,status=404)
+        branch['data']['projects'][0]['docs'].clear()
+        result = self.request('state',json.dumps(branch['data']).encode(),rev=8)
+        self.assertEqual(result['versions'],[['app','brief',1,0]])
+        self.request('history/site/brief/undo',b'{}',rev=9,status=404)
+        self.assertEqual(self.request('state'),result)
+
+    def test_document_history_is_bounded_and_skips_identical_writes(self):
+        with patch.object(app['versions'],'LIMIT',3):
+            for rev,title in enumerate(['One','Two','Three','Three']):
+                doc = dict(id='brief',title=title,body='Text',date='2026-04-04',modified=rev)
+                self.request('document/site/brief',json.dumps(doc).encode(),rev=rev)
+            self.request('history/site/brief/undo',b'{}',rev=4)
+            oldest = self.request('history/site/brief/undo',b'{}',rev=5)
+            self.assertEqual(oldest['data']['projects'][0]['docs'][0]['title'],'One')
+            self.request('history/site/brief/undo',b'{}',rev=6,status=404)
+
     def test_document_owns_images(self):
         data = self.request('state')['data']
         image_id = 'inline-'+'a'*32

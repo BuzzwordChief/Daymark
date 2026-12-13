@@ -14,6 +14,7 @@ import webbrowser
 from uuid import uuid4
 from urllib.parse import quote, unquote, urlsplit
 
+import versions
 from assets import CONTENT_TYPES, asset
 from boards import DONE, MAYBE, NOT_NOW, maintain, workspace, validate_checkins, without_project
 from mailreader import preview
@@ -70,7 +71,7 @@ def document_images(data):
     return images
 
 
-def read_document(content_type, payload):
+def read_document(content_type, payload, field='workspace'):
     # FormData sends the workspace JSON and only the newly inserted images.
     # Keep the bytes out of the workspace text, including on subsequent saves.
     message = BytesParser(policy=default).parsebytes(
@@ -81,7 +82,7 @@ def read_document(content_type, payload):
         if not name or name in parts or part.is_multipart():
             raise ValueError('Invalid document upload')
         parts[name] = part.get_payload(decode=True)
-    return json.loads(parts.pop('workspace')), parts
+    return json.loads(parts.pop(field)), parts
 
 
 def encode_state(data):
@@ -142,6 +143,8 @@ def validate_state(data, previous):
         validate_scopes(p['hills'])
         for record in p['history']:
             validate_scopes(record['hills'])
+        if len({str(doc['id']) for doc in p['docs']}) != len(p['docs']):
+            raise ValueError('Duplicate document')
         for doc in p['docs']:
             if not label(doc['title']) or not isinstance(doc['body'], str):
                 raise ValueError('Invalid document')
@@ -177,6 +180,7 @@ def initialize(path):
         db.execute('CREATE TABLE IF NOT EXISTS workspace(id INTEGER PRIMARY KEY, rev INTEGER, data TEXT)')
         db.execute('CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, ext TEXT, original BLOB)')
         db.execute('CREATE TABLE IF NOT EXISTS uploads(id TEXT PRIMARY KEY, filename TEXT, content BLOB)')
+        versions.initialize(db)
         db.execute('INSERT OR IGNORE INTO workspace VALUES(1,0,?)', (encode_state(workspace()),))
 
         old, = db.execute('SELECT data FROM workspace WHERE id=1').fetchone()
@@ -219,13 +223,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(asset(name), CONTENT_TYPES[name])
         with closing(sqlite3.connect(self.server.db)) as db:
             if name == 'state':
+                db.execute('BEGIN')
                 rev, data = db.execute('SELECT rev,data FROM workspace WHERE id=1').fetchone()
-                return self.reply(dict(rev=rev, data=json.loads(data)))
+                return self.reply(dict(rev=rev, data=json.loads(data), versions=versions.controls(db)))
             if name.startswith(('download/', 'preview/')):
                 action, key = name.split('/', 1)
                 # Direct browser tabs get a URL ending in the original filename.
                 # Keep the short preview URLs used by older links and embeds.
                 key, named, title = key.partition('/')
+                if key.startswith('inline-') and versions.hidden_image(db, key):
+                    return self.reply('Item not found.', status=404)
                 row = db.execute('SELECT filename,content FROM uploads WHERE id=?', (key,)).fetchone()
                 if row:
                     filename, content = row
@@ -254,7 +261,9 @@ class Handler(BaseHTTPRequestHandler):
         if size <= 0:
             return self.reply('Please send a nonempty file or workspace.', status=400)
         content_type = self.headers.get('Content-Type', '')
-        multipart = self.path == '/state' and content_type.startswith('multipart/form-data;')
+        document = re.fullmatch(r'/document/([\w-]{1,128})/([\w-]{1,128})', self.path)
+        history = re.fullmatch(r'/history/([\w-]{1,128})/([\w-]{1,128})/(undo|redo)', self.path)
+        multipart = (self.path == '/state' or document) and content_type.startswith('multipart/form-data;')
         if multipart and size > 2 * MAX_BYTES + 65536:
             return self.reply('Add up to 25 MiB of new images at a time.', status=413)
         if not multipart and size > MAX_BYTES:
@@ -267,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
         images = {}
         if multipart:
             try:
-                request, images = read_document(content_type, payload)
+                request, images = read_document(content_type, payload, 'document' if document else 'workspace')
             except (ValueError, KeyError, TypeError, RecursionError):
                 return self.reply('Could not read the document and its images.', status=400)
             if sum(map(len, images.values())) > MAX_BYTES:
@@ -285,16 +294,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply('Could not read the message. Try saving it as an Outlook Unicode .msg or .eml file.', status=400)
             mail.update(id=uuid4().hex, date=date.today().isoformat(), modified=time_ns() // 1_000_000,
                         projects=[parts[3]])
-        elif not deletion and path != '/state' and not path.startswith('/upload/'):
+        elif not (deletion or document or history) and path != '/state' and not path.startswith('/upload/'):
             return self.reply('Unknown operation.', status=404)
 
         with closing(sqlite3.connect(self.server.db)) as db, db:
+            db.execute('PRAGMA foreign_keys=ON')
             db.execute('BEGIN IMMEDIATE')
             current, old = db.execute('SELECT rev,data FROM workspace WHERE id=1').fetchone()
             if current != rev:
                 return self.reply('Another window changed your workspace. Reload before saving.', status=409)
             previous = json.loads(old)
-            if path == '/state' or deletion:
+            if history:
+                data = previous
+                if not versions.restore(db, data, *history.groups()):
+                    return self.reply('No further edits in that direction.', status=404)
+            elif path == '/state' or deletion or document:
                 try:
                     if not multipart:
                         request = json.loads(payload)
@@ -308,12 +322,27 @@ class Handler(BaseHTTPRequestHandler):
                         if request != {'name': project['name']}:
                             return self.reply('Project name does not match.', status=400)
                         data = without_project(previous, key)
+                    elif document:
+                        project_id, doc_id = document.groups()
+                        project = next((p for p in previous['projects'] if p['id']==project_id), None)
+                        if not project or str(request['id']) != doc_id:
+                            return self.reply('Document not found.', status=404)
+                        docs = [request] + [d for d in project['docs'] if str(d['id']) != doc_id]
+                        data = dict(previous, projects=[
+                            dict(p, docs=docs) if p is project else p for p in previous['projects']])
+                        validate_state(data, previous)
                     else:
                         data = request
                         validate_state(data, previous)
                     old_images = document_images(previous)
                     kept_images = document_images(data)
-                    if images.keys() != kept_images.keys() - old_images.keys():
+                    added = kept_images.keys() - old_images.keys()
+                    if document:
+                        for key in list(added):
+                            if versions.owns_image(db, document.groups(), key, kept_images[key]):
+                                added.remove(key)
+                                images.pop(key, None)
+                    if images.keys() != added:
                         raise ValueError('Missing document image')
                     for key in old_images.keys() & kept_images.keys():
                         if kept_images[key] != old_images[key]:
@@ -326,8 +355,8 @@ class Handler(BaseHTTPRequestHandler):
                 # Insert and prune images in the same transaction as the document.
                 db.executemany('INSERT INTO uploads VALUES(?,?,?)',
                                [(key, kept_images[key], content) for key, content in images.items()])
-                db.executemany('DELETE FROM uploads WHERE id=?',
-                               [(key,) for key in old_images.keys() - kept_images.keys()])
+                versions.record(db, previous, data)
+                versions.prune_images(db, kept_images)
                 removed = {m['id'] for m in previous['mail']} - {m['id'] for m in data['mail']}
                 db.executemany('DELETE FROM messages WHERE id=?', [(key,) for key in removed])
                 old_files = {f['id'] for p in previous['projects'] for f in p.get('files', [])}
@@ -362,7 +391,8 @@ class Handler(BaseHTTPRequestHandler):
                 db.rollback()
                 return self.reply('This update would exceed the workspace text limit.', status=413)
             db.execute('UPDATE workspace SET rev=rev+1,data=? WHERE id=1', (encoded,))
-        self.reply(dict(rev=rev+1, data=data))
+            controls = versions.controls(db)
+        self.reply(dict(rev=rev+1, data=data, versions=controls))
 
 
 def main():

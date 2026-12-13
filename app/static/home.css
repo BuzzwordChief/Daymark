@@ -29,7 +29,19 @@ main.index.has-page{max-width:930px}
 .homeActions svg{color:var(--homeLink);stroke-width:2.1}
 .homeActions button:hover{border-color:var(--green)}
 #newproject svg{stroke-width:2.65}
-#day{margin-top:7px}
+.personalLinks{
+  display:flex;flex-direction:column;margin-top:8px;background:var(--surface);
+  border:1px solid var(--paperEdge);border-radius:11px;box-shadow:0 1px 2px var(--shade)
+}
+.homeActions .personalLinks button{
+  justify-content:flex-start;background:none;box-shadow:none;border:0;margin:0;
+  width:auto;height:auto;aspect-ratio:auto;gap:10px;padding:0 14px;border-radius:10px
+}
+.personalLinks button:hover{background:var(--mint)}
+.personalLinks #day svg{margin-inline:2px}
+.personalLinks #global b{margin-left:auto}
+.personalLinks:before{content:'';background:var(--line);margin-inline:12px;height:1px;order:1}
+.personalLinks #global{order:2}
 #keys{margin-top:10px}
 
 .projectArea{grid-area:grid;background:var(--shelf);border-radius:20px;padding:0 16px 16px;min-width:0}
@@ -179,7 +191,10 @@ main.personal:has(.completedProjects) h1{width:100%}
   .welcome time{display:none}
   .homeActions{flex-direction:row;margin-left:auto;gap:7px}
   .homeActions button{font-size:14px;padding:0 10px;min-height:39px}
-  #keys,#day{margin:0}
+  #keys,.personalLinks{margin:0}
+  .personalLinks{flex-direction:row}
+  .personalLinks:before{height:auto;width:1px;margin:9px 0}
+  .homeActions .personalLinks button{gap:6px;padding:0 11px}
   .week{margin-top:16px}
 }
 @media(max-width:860px){
@@ -191,6 +206,8 @@ main.personal:has(.completedProjects) h1{width:100%}
   #expandGrid,#keys{display:none}
   .homeActions button{width:44px;height:44px;padding:0;border-radius:50%}
   .homeActions span{display:none}
+  .personalLinks span{display:inline}
+  .homeActions .personalLinks button{min-height:42px}
   .agendaList:not(.showAll) .agendaRow:nth-child(n+3){display:none}
   .week:has(.agendaRow:nth-child(3)) #expandAgenda{display:inline-flex}
   .sectionLabel{margin:0 0 3px}
@@ -203,6 +220,12 @@ main.personal:has(.completedProjects) h1{width:100%}
   .projectArea{padding:0 11px 11px}
 }
 @media(max-width:565px){
+  .welcome{display:grid;grid-template-columns:1fr auto;gap:8px}
+  .homeActions{display:contents}
+  .personalLinks{grid-column:1/-1}
+  .homeActions .personalLinks button{flex:1;justify-content:center;padding-inline:7px}
+  .homeActions .personalLinks #global{flex:1.45}
+  .personalLinks #global b{margin-left:0}
   .index:not(.has-page){width:92%}
   .projects{grid-template-columns:minmax(0,1fr)}
   .projects>*{min-height:121px}

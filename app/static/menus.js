@@ -197,7 +197,7 @@ function toggleJump(event){
     }
     if(q)add('Workspace','All projects','home',()=>go(6),'Shift H');
     if(page!==5)add('Workspace','My day','sun',()=>go(5));
-    if(q&&(page!==4||view))add('Workspace',pages[4],'Check-ins',()=>go(4),'Shift I','global personal check-ins');
+    if(page!==4||view)add('Workspace',pages[4],'journal',()=>go(4),'Shift I','global personal check-ins');
     if(page!==7&&db.projects.some(isComplete))add('Workspace','Completed projects','done',()=>go(7));
     if(q){
       add('Actions','New project','plus',()=>projectForm(true));
@@ -251,7 +251,7 @@ function toggleJump(event){
         v.group==='Projects'&&states.includes(v.hint)?compactStatus(v.hint):
         ['C','Shift H','Shift I','?'].includes(v.hint)?`<kbd>${v.hint}</kbd>`:esc(v.hint);
       html+=`<button role="option" tabindex="-1" class="${v.kind==='star'?'favorite':''}" aria-selected="${i===selected}" id="choice${i}">
-        ${icon(v.kind)}<span class="resultText">${esc(v.title)}${detail?`<span class="resultDetail">${esc(detail)}</span>`:''}</span>
+        ${v.kind==='journal'?Checkins.notebook(19):icon(v.kind)}<span class="resultText">${esc(v.title)}${detail?`<span class="resultDetail">${esc(detail)}</span>`:''}</span>
         ${hint?`<small>${hint}</small>`:''}</button>`;
     }
     const empty=local&&!q?'No recent items in this project.':'No matches found.';

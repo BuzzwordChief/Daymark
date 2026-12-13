@@ -109,10 +109,6 @@ def verify(browser, url):
     click('[data-trix-attribute=bold]')
     page.keyboard.type('Keep this formatted.')
     page.go_back()
-    at('site/new-document')
-    expect(page.locator('trix-editor')).to_contain_text('Keep this formatted.')
-    assert len(prompts) == 1, prompts
-    click('#saveDocument')
     trail('site/docs','.doc')
     click('.doc:has-text("Test document")')
     expect(page.locator('.readDoc strong')).to_have_text('Keep this formatted.')
@@ -168,7 +164,7 @@ def verify(browser, url):
     click('.tileDocs')
     assert not page.evaluate('document.documentElement.scrollWidth > innerWidth')
     assert page.evaluate('document.getAnimations().length') == 0
-    assert len(prompts) == 1, prompts
+    assert not prompts,prompts
     assert not errors, errors
     page.close()
     print('Passed:',url)
@@ -223,12 +219,10 @@ def verify_review(browser, url):
     assert '\uFFFC' not in page.evaluate('Writing.read(sheet).body')
     assert page.evaluate("Writing.clean('<s>S</s><strike>T</strike>')") == '<del>S</del><del>T</del>'
     page.keyboard.press('Control+Enter')
-    at('site/docs')
-    click('.doc:has-text("Strike round trip")')
     expect(loc('.readDoc del')).to_have_text('Last')
     click('#editDoc')
     expect(loc('trix-editor del')).to_have_text('Last')
-    click('#saveDocument')
+    click('#editDoc')
     expect(loc('.readDoc del')).to_have_text('Last')
     assert not external, external
 
@@ -667,7 +661,7 @@ def verify_popovers(browser, url):
     click('#choices button:has-text("New document")')
     at('app/new-document')
     expect(loc('nav [aria-current]')).to_have_text('Docs')
-    click('#cancel')
+    click('#close')
     at('app/overview')
     # Keep old column bookmarks useful without a separate form page.
     page.goto('about:blank')
@@ -748,22 +742,17 @@ def verify_files(browser, url):
 
     insert('drop')
     editor.locator('img').evaluate('img=>img.decode()')
-    loc('#editDoc').click()
-    loc('.draftPaper img').evaluate('img=>img.decode()')
-    loc('#editDoc').click()
     editor.locator('img').click()
     editor.locator('textarea:not(.trix-autoresize-clone)').fill('First <draft>')
     loc('[name=title]').click()
     assert page.evaluate('sheet.dirty')
-    assert len(page.request.get(url+'state').json()['data']['projects'][0]['docs'])==1
-    page.route('**/state', lambda r:r.fulfill(status=409,json='Retry save'),times=1)
-    loc('#saveDocument').click()
-    expect(loc('#toast')).to_have_text('Retry save')
+    page.route('**/document/site/*', lambda r:r.fulfill(status=409,json='Retry save'),times=1)
+    loc('#editDoc').click()
+    expect(loc('#docStatus')).to_contain_text('Retry save')
     expect(editor.locator('img')).to_be_visible()
-    loc('#saveDocument').click()
-    expect(loc('.documents')).to_be_visible()
-    loc('[data-tab=Documents]').click()
-    loc('.doc:has-text("Working sketches")').click()
+    loc('#retryDoc').click()
+    expect(loc('#docStatus')).to_have_text('Saved')
+    loc('#editDoc').click()
     image = loc('.readDoc img')
     image.evaluate('img=>img.decode()')
     expect(loc('.readDoc figcaption')).to_have_text('First <draft>')
@@ -780,7 +769,7 @@ def verify_files(browser, url):
     page.keyboard.insert_text('Second version')
     insert('paste')
     expect(editor.locator('img')).to_have_count(2)
-    loc('#saveDocument').click()
+    loc('#editDoc').click()
     expect(loc('.readDoc img')).to_have_count(2)
     page.reload()
     expect(loc('.readDoc')).to_contain_text('Second version')
@@ -792,10 +781,18 @@ def verify_files(browser, url):
         editor.locator('img').first.click()
         editor.locator('[data-trix-action="remove"]').click()
     expect(editor.locator('img')).to_have_count(0)
-    loc('#saveDocument').click()
+    loc('#editDoc').click()
     expect(loc('.readDoc')).to_contain_text('Second version')
     for src in (first,second):
         assert page.request.get(url+src[1:]).status==404
+    page.reload()
+    loc('#undoDoc').click()
+    expect(loc('.readDoc img')).to_have_count(2)
+    expect(loc('.readDoc figcaption')).to_have_text('First <draft>')
+    for src in (first,second):
+        assert page.request.get(url+src[1:]).body()==data
+    loc('#redoDoc').click()
+    expect(loc('.readDoc img')).to_have_count(0)
     assert not errors,errors
     page.close()
     print('Image and PDF previews, downloads, dropping, pasting and removing images passed:', url)
@@ -882,7 +879,7 @@ def verify_checkins_and_board(browser,url):
         assert response.value.ok
 
     page.goto(url+'#site/overview')
-    loc('#global').wait_for()
+    loc('#launcher').wait_for()
     assert page.evaluate("""() => commit(()=>{
       const s=db.schedules[0]
       Object.assign(s,{cadence:'daily',questions:['Personal question']});
@@ -896,7 +893,14 @@ def verify_checkins_and_board(browser,url):
     loc('[data-go="2"]').click()
     expect(loc('.routineList')).to_contain_text('Project question')
     expect(loc('main')).not_to_contain_text('Personal note')
-    expect(loc('#global b')).to_have_attribute('data-count','1')
+    expect(loc('header #global')).to_have_count(0)
+    page.keyboard.press('j')
+    loc('#choices button:has-text("My check-ins")').click()
+    expect(loc('.personalJournal')).to_be_visible()
+    loc('#home').click()
+    expect(loc('.personalLinks #global b')).to_have_attribute('data-count','1')
+    loc('#day').click()
+    expect(loc('.dayHeader #global b')).to_have_attribute('data-count','1')
     page.keyboard.press('Shift+i')
     expect(page).to_have_url(url+'#global-check-ins')
     expect(loc('.routine').first).to_contain_text('Daily check-in')
@@ -908,8 +912,10 @@ def verify_checkins_and_board(browser,url):
     loc('trix-editor').click()
     page.keyboard.type('Keep this separate')
     save('footer .primary')
-    expect(loc('#global b')).to_have_count(0)
     expect(loc('.entry')).to_have_count(2)
+    loc('#home').click()
+    expect(loc('#global b')).to_have_count(0)
+    loc('#global').click()
     loc('#journalFilter').select_option('spare')
     expect(loc('.entry')).to_have_count(1)
     loc('.editCheck').click()
@@ -966,7 +972,9 @@ def verify_checkins_and_board(browser,url):
     assert page.evaluate('project.archiveDays===7 && findCard(24).c.lane===-1')
     for width in (320,390,490,630,750,910):
         page.set_viewport_size(dict(width=width,height=660))
-        for button in ['#global','.projectJournals button','[data-go="0"]']:
+        for button in ['#home','#global','.projectJournals button','[data-go="0"]']:
+            if button=='#global':
+                expect(loc('#global span')).to_be_visible()
             if button=='.projectJournals button' and width<=800:
                 loc('.projectPicker select').select_option('0')
             else:
@@ -975,6 +983,69 @@ def verify_checkins_and_board(browser,url):
     assert not errors,errors
     page.close()
     print('Personal and project journals, in-place archiving and column moves passed:',url)
+
+
+def verify_autosave(browser,url):
+    """Continue typing during a save, then leave while more edits are pending."""
+    page=browser.new_page(viewport={'width':1150,'height':770},reduced_motion='reduce')
+    page.set_default_timeout(5000)
+    errors=[]
+    page.on('pageerror',lambda e: errors.append(str(e)))
+    page.on('dialog',lambda d:(errors.append(d.message),d.dismiss()))
+    loc=page.locator
+    page.goto(url+'#site/docs')
+    loc('#create').click()
+    loc('#close').click()
+    expect(loc('.documents')).to_be_visible()
+    assert page.evaluate('project.docs.length')==1
+    loc('#create').click()
+    title=loc('input[name=title]')
+    content=loc('trix-editor')
+    # Hold the first autosave after the request starts.
+    page.evaluate("""() => {
+        const send=window.fetch;
+        window.fetch=(url,options)=>{
+            if(url.startsWith('/document/') && !window.releaseSave)
+                return new Promise(resolve=>window.releaseSave=()=>resolve(send(url,options)));
+            return send(url,options);
+        };
+    }""")
+    title.fill('First title')
+    expect(loc('#docStatus')).to_have_text('Saving…')
+    page.wait_for_timeout(1050)
+    assert page.evaluate('busy && !!window.releaseSave')
+    title.fill('Final title')
+    content.click()
+    page.keyboard.type('Typed during the write')
+    loc('#editDoc').click()
+    page.evaluate('window.releaseSave()')
+    expect(loc('.readDoc')).to_contain_text('Typed during the write')
+    expect(loc('.formTitle')).to_have_text('Final title')
+    assert page.evaluate('project.docs.length')==2
+    page.reload()
+    loc('#editDoc').wait_for()
+    page.keyboard.press('Control+z')
+    expect(loc('.formTitle')).to_have_text('First title')
+    page.keyboard.press('Control+Shift+z')
+    expect(loc('.formTitle')).to_have_text('Final title')
+    expect(loc('.readDoc')).to_contain_text('Typed during the write')
+    loc('#editDoc').click()
+    title.fill('Leaving by project tab')
+    loc('[data-go="1"]').click()
+    expect(loc('#addScope')).to_be_visible()
+    page.reload()
+    loc('[data-go="3"]').click()
+    expect(loc('.doc:has-text("Leaving by project tab")')).to_have_count(1)
+    loc('#create').click()
+    content.click()
+    page.keyboard.insert_text('No title needed')
+    page.go_back()
+    expect(loc('.doc:has-text("Untitled document")')).to_have_count(1)
+    page.go_forward()
+    expect(content).to_have_text('No title needed')
+    assert not errors,errors
+    page.close()
+    print('Document autosave, simultaneous typing, navigation and undo keys passed:',url)
 
 
 def verify_document_bar(browser,url):
@@ -997,25 +1068,29 @@ def verify_document_bar(browser,url):
     loc('.docFormats [data-trix-attribute=bold]').click()
     page.keyboard.type('A revision ')
     expect(editor.locator('strong')).to_contain_text('A revision')
-    toggle.click()
-    expect(loc('.draftTitle')).to_have_text('New headline')
-    expect(loc('.readDoc strong')).to_contain_text('A revision')
-    expect(editor).to_be_hidden()
-    assert page.evaluate('project.docs[0].title')=='Website redesign brief'
-    assert page.evaluate('sheet.dirty')
-    toggle.click()
+    expect(loc('#saveDocument,#cancel')).to_have_count(0)
+    expect(loc('#docStatus')).to_have_text('Saved')
     assert original.evaluate('el=>el.isConnected')
-    expect(editor.locator('strong')).to_contain_text('A revision')
-    loc('#docTools [data-trix-action=undo]').click()
-    expect(loc('#docTools [data-trix-action=redo]')).to_be_visible()
-    loc('#docTools [data-trix-action=redo]').click()
+    assert not page.evaluate('sheet.dirty')
+    toggle.click()
+    expect(loc('.formTitle')).to_have_text('New headline')
+    expect(loc('.readDoc strong')).to_contain_text('A revision')
+    expect(editor).to_have_count(0)
+    page.reload()
+    loc('#undoDoc').click()
+    expect(loc('.formTitle')).to_have_text('Website redesign brief')
+    page.reload()
+    loc('#redoDoc').click()
+    expect(loc('.formTitle')).to_have_text('New headline')
+    toggle.click()
     expect(editor.locator('strong')).to_contain_text('A revision')
     for width in (320,400,530,600,700):
         page.set_viewport_size(dict(width=width,height=735))
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
-        expect(loc('#saveDocument')).to_be_in_viewport()
+        expect(toggle).to_be_in_viewport()
     page.set_viewport_size(dict(width=320,height=700))
     page.emulate_media(color_scheme='dark')
+    editor.focus()
     editor.evaluate('el=>el.editor.setSelectedRange([0,10])')
     loc('#docTools [data-trix-action=link]').click()
     link=loc('#docTools [data-trix-input]')
@@ -1024,15 +1099,14 @@ def verify_document_bar(browser,url):
     link.fill('https://example.org/plan')
     link.press('Enter')
     toggle.click()
-    expect(loc('.draftPaper a')).to_have_attribute('href','https://example.org/plan')
-    loc('#saveDocument').click()
+    expect(loc('.readDoc a')).to_have_attribute('href','https://example.org/plan')
     expect(page).to_have_url(url+'#site/document/brief')
     expect(loc('.formTitle')).to_have_text('New headline')
     page.reload()
     expect(loc('.readDoc a[href="https://example.org/plan"] strong')).to_have_text('A revision')
     assert not errors,errors
     page.close()
-    print('Document view switch, formatting, draft preview, undo and save passed:',url)
+    print('Document switch, formatting, autosave and persistent undo passed:',url)
 
 
 def verify_workflows(browser, url):
@@ -1279,7 +1353,7 @@ def verify_home(browser, url):
     page.fill('input[name=title]', 'A home page note')
     click('trix-editor')
     page.keyboard.type('Next steps')
-    save('#saveDocument')
+    click('#close')
     expect(page).to_have_url(url + '#site/docs')
     page.go_back()
     expect(loc('.week')).to_be_hidden()
@@ -1578,6 +1652,7 @@ def main():
         browser = pw.chromium.launch(channel='chrome',headless=True)
         try:
             run_checks(browser, verify_checkins_and_board)
+            run_checks(browser, verify_autosave)
             run_checks(browser, verify_document_bar)
             run_checks(browser, verify_files)
             run_checks(browser, verify_stack)

@@ -99,7 +99,7 @@ const Checkins=(()=>{
   function shortcut(){
     const n=pending(db).length;
     return `<button id="global" aria-label="My check-ins" data-key="Shift I"
-      data-hint="Personal check-ins${n?' · '+n+' due':''}" ${page===4?'aria-current="page"':''}>
+      data-hint="Personal check-ins${n?' · '+n+' due':''}">
       ${notebook()}<span>My check-ins</span>${n?`<b aria-label="${n} due" data-count="${n}"></b>`:''}</button>`;
   }
   function scope(owner){

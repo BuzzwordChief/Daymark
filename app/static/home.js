@@ -135,7 +135,10 @@ const Home=(()=>{
         <time>${new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</time>
         <div class="homeActions">
           <button id="newproject" data-key="N" aria-label="New project">${icon('plus',21)}<span>New project</span></button>
-          <button id="day" aria-label="My day">${icon('date',19)}<span>My day</span></button>
+          <div class="personalLinks">
+            <button id="day" aria-label="My day">${icon('date',19)}<span>My day</span></button>
+            ${Checkins.shortcut()}
+          </div>
         </div>
         ${control('keys','Keyboard shortcuts','keyboard','icon','?')}
       </section>
@@ -157,7 +160,7 @@ const Home=(()=>{
         <div class="sectionLabel"><h2>Recent activity</h2>${events.length>4?'<button id="expandActivity" aria-expanded="false">View all</button>':''}</div>
         <div class="timeline">${timeline(events.slice(0,4))||'<p class="empty">Your latest changes will appear here.</p>'}</div>
       </aside>`;
-    for(const button of $$('.homeActions button'))button.dataset.hint=button.getAttribute('aria-label');
+    for(const button of $$('.homeActions button'))button.dataset.hint??=button.getAttribute('aria-label');
     $('#newproject').onclick=()=>projectForm(true);
     if(count)$('#completedProjects').onclick=()=>go(7);
     $('#day').onclick=()=>go(5);

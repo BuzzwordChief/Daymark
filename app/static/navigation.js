@@ -81,8 +81,15 @@ function paint(direction='next',state={}){
   return true;
 }
 function visit(index,p,next,scope=''){
+  if(DocumentBar.needsSave()){
+    const origin=entryNumber;
+    DocumentBar.flush().then(ok=>{
+      if(ok&&origin===entryNumber)visit(index,p,next,scope);
+    });
+    return false;
+  }
   if(!canLeave(next?.kind))return false;
-  const from=screenTitle();
+  const from=next?.extra?.fromReader?'document':screenTitle();
   remember();
   const old=route();
   if(!next||page!==index||project?.id!==p?.id)changePage(index,p,scope);
@@ -116,8 +123,12 @@ function openView(kind,id=null,extra={},p=project){
   return visit(base,p,{kind,id,extra});
 }
 function back(){
-  if(!view||busy)return;
-  history.back();
+  if(!view)return;
+  if(DocumentBar.needsSave()){
+    DocumentBar.flush().then(ok=>{if(ok)back()});
+    return;
+  }
+  if(!busy)history.back();
 }
 function parseRoute(){
   let tokens;
@@ -190,12 +201,13 @@ function loadRoute(direction='next'){
   return true;
 }
 history.scrollRestoration='manual';
-window.addEventListener('popstate',()=>{
+window.addEventListener('popstate',async()=>{
   if(!db)return;
   if(restoring){restoring=false;return}
   const target=history.state;
   const delta=entryNumber-(target?.entryNumber??0);
-  if(!canLeave(target?.view?.kind)){
+  const saved=!DocumentBar.needsSave()||await DocumentBar.flush();
+  if(!saved||!canLeave(target?.view?.kind)){
     if(delta&&target?.version===2){restoring=true;history.go(delta)}
     else history.pushState(snapshot(),'',route());
     return;
@@ -221,7 +233,13 @@ function drawView(){
     case 'new-card':drawCardForm(null,db.mail.find(m=>m.id===extra.mail),extra.scope||'');break;
     case 'document':return existing(project.docs,doc=>drawDocument(doc));
     case 'edit-document':return existing(project.docs,doc=>drawDocument(doc,true));
-    case 'new-document':drawDocument();break;
+    case 'new-document':{
+      // Forward can revisit the original draft entry if Back saved it.
+      const saved=project.docs.find(d=>d.id===extra.documentId);
+      if(saved)view={...view,kind:'edit-document',id:saved.id};
+      drawDocument(saved,true);
+      break;
+    }
     case 'email':return existing(db.mail.filter(m=>m.projects.includes(project.id)),drawEmail);
     case 'file':return existing(project.files,drawFile);
     case 'global-check-in':case 'global-answer':case 'global-schedule':case 'global-new-schedule':

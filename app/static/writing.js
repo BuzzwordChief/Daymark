@@ -13,11 +13,11 @@ const Writing=(()=>{
     for(const image of drafts.values())if(image.file)URL.revokeObjectURL(image.url);
     drafts.clear();
   }
-  function uploads(images=[]){
+  function uploads(images=[],saved=[]){
     let data,bytes=0;
     for(const {id} of images){
       const file=drafts.get(id)?.file;
-      if(!file)continue;
+      if(!file||saved.some(image=>image.id===id))continue;
       bytes+=file.size;
       if(bytes>25*1024*1024)throw Error('Add up to 25 MiB of new images per save.');
       data??=new FormData();
@@ -39,9 +39,6 @@ const Writing=(()=>{
       const options=htmlText(JSON.stringify({caption}));
       return `<figure data-trix-attachment="${htmlText(JSON.stringify(attrs))}" data-trix-attributes="${options}"></figure>`;
     }
-    const draft=mode==='preview'&&drafts.get(id);
-    if(draft?.file)return `<figure class="docImage"><img src="${htmlText(draft.url)}" alt="${htmlText(caption||title)}">
-      ${caption?'<figcaption>'+htmlText(caption)+'</figcaption>':''}</figure>`;
     return `<figure class="docImage"><a href="${url}/${encodeURIComponent(title)}" target="_blank" rel="noopener noreferrer">
       <img src="${url}" alt="${htmlText(caption||title)}"></a>${caption?'<figcaption>'+htmlText(caption)+'</figcaption>':''}</figure>`;
   }

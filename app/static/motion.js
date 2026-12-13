@@ -27,6 +27,10 @@ function animateScreen(direction){
   if(direction==='refresh'||reduced())return;
   const target=sheet.open?sheet:$('.content');
   if(!target)return;
+  if(sheet.matches('.reader,.documentEditor')){
+    motion(target,[{opacity:.55},{opacity:1}],160);
+    return;
+  }
   const back=direction==='back';
   motion(target,[{opacity:.35,translate:back?'-12px 0':sheet.open?'12px 0':'0 7px'},
     {opacity:1,translate:'0 0'}],235);

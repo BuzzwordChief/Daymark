@@ -24,11 +24,13 @@ function myDay(el,filterText='',showDone=false){
   ];
   el.innerHTML=`<div class="reading diary">
     <div class="between dayHeader">
-      <time datetime="${today}">${date(today,true)}</time>
+      <div class="dayLinks"><time datetime="${today}">${date(today,true)}</time>
+        ${Checkins.shortcut()}</div>
       <label>${icon('search',16)}<input type="search" aria-label="Filter My day" placeholder="Filter by task or project" value="${esc(filterText)}" autocomplete="off"></label>
     </div>
     <div class="dayList"></div>
   </div>`;
+  $('#global',el).onclick=()=>go(4);
   const input=$('.dayHeader input',el),list=$('.dayList',el);
   function row(item){
     if(item.check){

@@ -1,23 +1,14 @@
 /* Blue notebooks belong to the personal journal. Orange conversations
    always belong to the project named on the page. */
-#global{
-  min-height:38px;white-space:nowrap;gap:6px;padding:4px 10px 4px 7px;
-  color:var(--ink);font-size:14px;font-weight:600;border-radius:12px
-}
 #global b:before{content:attr(data-count)}
-#global b{border-radius:16px;background:var(--cardLinkInk);color:var(--surface);min-width:19px;padding:0 5px;font:680 12px/19px Inter,sans-serif}
-#global:is(:hover,[aria-current]){background:var(--cardLink);color:var(--cardLinkInk)}
+#global b{border-radius:16px;background:var(--cardLink);color:var(--cardLinkInk);min-width:19px;padding:0 5px;font:680 12px/19px Inter,sans-serif}
 #global:hover svg{rotate:-9deg}
-@media(max-width:730px){
-  .topbar{display:flex;padding-inline:12px;gap:5px}
-  .topbar .tools{margin-left:auto;gap:0}
-  #home span{display:none}
-  #global{font-size:13px;padding:4px 7px}
-}
-@media(max-width:470px){
-  #launcher span{display:none}
-  .topbar{padding-inline:6px}
-  #global{gap:4px}
+.dayLinks{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.dayLinks #global{font-size:14px;gap:6px;padding:6px 9px;color:var(--cardLinkInk)}
+.dayLinks #global:hover{background:var(--cardLink)}
+@media(max-width:600px){
+  .dayLinks{width:100%;justify-content:space-between;gap:4px}
+  .dayLinks #global{padding-inline:0}
 }
 .routines{--accent:#f4a42c;--wash:color-mix(in srgb,var(--accent) 8%,var(--surface));max-width:780px;margin:6px auto 0}
 .personalJournal{--accent:#539eea}
