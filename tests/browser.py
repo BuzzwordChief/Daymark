@@ -505,7 +505,7 @@ def verify_home(browser, url):
     box=tile.bounding_box()
     tile.click(position={'x': box['width']/2, 'y':box['height']*.68}, delay=100)
     expect(page).to_have_url(url + '#site/overview')
-    surfaces, landscapes = set(), set()
+    surfaces = set()
     for status in ('On track','At risk','Off track','On hold','Complete'):
         click('#status')
         save('#popup button:has-text("'+status+'")')
@@ -516,18 +516,15 @@ def verify_home(browser, url):
         expect(tile.locator('.status')).to_have_count(0)
         link = tile.locator('.projectLink')
         expect(link).to_have_attribute('aria-description', status)
-        surfaces.add(tile.evaluate('el => getComputedStyle(el).backgroundImage'))
-        scene = link.locator('.projectLandscape')
-        expect(scene).to_have_attribute('aria-hidden', 'true')
-        expect(scene.locator('svg')).to_be_visible()
-        landscapes.add(scene.evaluate("el => el.querySelector('path').getAttribute('d')"))
+        expect(link.locator('svg, img')).to_have_count(0)
+        fill = tile.evaluate('el => getComputedStyle(el).backgroundImage')
+        assert 'gradient(' in fill and 'url(' not in fill
+        surfaces.add(fill)
         if status != 'Complete':
             link.click(position={'x': 20, 'y': box['height']-22})
             expect(page).to_have_url(url + '#site/overview')
-    assert len(surfaces) == len(landscapes) == 5
-    assert 'none' not in surfaces
+    assert len(surfaces) == 5
     expect(loc('[data-project="ops"]')).to_have_css('background-image', 'none')
-    expect(loc('[data-project="ops"] .projectLandscape svg')).to_have_count(0)
     link.hover()
     expect(loc('#tip')).to_be_visible()
     expect(loc('#tip')).to_have_text('Complete')
@@ -603,8 +600,8 @@ def verify_home(browser, url):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
         assert tile.evaluate("""el => {
             const text = el.querySelector('.description').getBoundingClientRect();
-            const art = el.querySelector('.projectLandscape svg').getBoundingClientRect();
-            return text.bottom <= art.top && art.height >= 50 && art.bottom <= el.getBoundingClientRect().bottom;
+            const links = el.querySelector('.projectLinks').getBoundingClientRect();
+            return text.bottom <= links.top && links.bottom <= el.getBoundingClientRect().bottom;
         }"""), width
     assert not errors, errors
     page.close()
