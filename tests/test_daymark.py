@@ -85,6 +85,8 @@ class DaymarkTest(unittest.TestCase):
 
     def test_project_organization(self):
         state = self.request('state')['data']
+        # Unused organization metadata from an older database must not
+        # prevent existing projects being loaded and saved.
         state['folders'] = [dict(id='sites', name='Sites')]
         project = state['projects'][0]
         project.update(folder='sites', description='A short project description', starred=True)
@@ -92,9 +94,7 @@ class DaymarkTest(unittest.TestCase):
         self.initialize(self.path)
         self.assertEqual(self.request('state'), saved)
         self.assertEqual(saved['data']['projects'][0], project)
-        for invalid in [[], [dict(id='sites', name=' ')], state['folders'] * 2, 'broken']:
-            self.request('state', json.dumps(dict(state, folders=invalid)).encode(), status=400, rev=1)
-        for field, value in [('folder', 'missing'), ('starred', 1), ('description', {})]:
+        for field, value in [('starred', 1), ('description', {})]:
             update = copy.deepcopy(state)
             update['projects'][0][field] = value
             self.request('state', json.dumps(update).encode(), status=400, rev=1)

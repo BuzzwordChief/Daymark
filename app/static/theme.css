@@ -50,9 +50,6 @@
 [data-theme=dark] #pinToggle,[data-theme=dark] #toast{background:#e2eee6;color:#123426}
 [data-theme=dark] #pinToggle b{color:#164930;background:#193b2816}
 [data-theme=dark] #pinToggle svg{color:#85602b}
-[data-theme=dark] :is(.state-0,.state-1,.state-2,.state-3,.state-4){color:var(--ink)}
-:root[data-theme=dark] #status{background:var(--faint);color:var(--muted)}
-[data-theme=dark] #status .status{color:var(--ink)}
 [data-theme=dark] #pageSheet .formTitle{color:var(--ink)}
 [data-theme=dark] :is(.columnLine b,.laneHint,.docDrop,#inlineCard .link){color:var(--muted)}
 [data-theme=dark] :is(input:not([type=radio]),select,textarea):focus{outline-color:#69b49b44}

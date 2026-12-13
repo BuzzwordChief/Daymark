@@ -16,7 +16,8 @@ On macOS or Linux, use `python3.13 Daymark.pyz`. Daymark opens your browser auto
 
 ## Everyday use
 
-- Star a project to keep it on the start page, even inside a folder. The pencil in a folder lets you rename it or change its projects. Removing a folder keeps all its projects.
+- Star projects to put them first. Click anywhere on a project tile to open its overview, or use the board and docs icons to go straight there.
+- Use the filter button on a board to narrow down cards by text, label or hill chart scope. Close the popup to keep the results, or clear the filters to see every card.
 - Click **Daymark** or press **J** to search and jump. Hold **Shift** to see shortcuts. **N** creates a project, card, check-in or document depending on the page.
 - **Coming up** shows due cards and check-ins for the next seven days, including overdue items. On a project, expand the row above the hill chart to see its schedule.
 - Click a card’s ticket or press **G** to move it to the gold group at the top of its column. Use **P** to pin it separately.

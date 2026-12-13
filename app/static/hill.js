@@ -1,7 +1,6 @@
 // The chart uses pixel coordinates so labels and handles keep their size as the hill grows.
 const Hill = (() => {
   const palette=['#8c58db','#ff9815','#f15b53','#18a573','#3782ed','#d35087','#7b7651','#138fa1'];
-  const ink='#242c26';
   const cloud=`<path d="M1 22q4-8 13-7C16 1 36-2 42 13q10-2 13 7 11 0 11 5-30 2-65 0z" fill="#e1f3fc" stroke="none"/>
       <path d="M1 22q4-8 13-7C16 1 36-2 42 13q10-2 13 7 11 0 11 5-9 1-19 .6M3 25q12 1 25 0M36 29h5" fill="none" stroke="#688799" stroke-width="1.55"/>`;
   const sun=`<path d="M4 23C3 10 12 3 22 3c13 0 20 9 20 21S31 44 20 43 3 35 4 23Z" fill="#ffce46" stroke="#352d1d" stroke-width="2.1"/>
@@ -20,7 +19,7 @@ const Hill = (() => {
 
   function layout(width,height){
     const inset=width<500?15:19;
-    const floor=height-6, top=width<500?50:58;
+    const floor=height-12, top=width<500?50:58;
     const X=p=>inset+(width-2*inset)*p/100;
     const Y=p=>floor-(floor-top)*Math.sin(Math.PI*p/100)**2.12;
     const position=x=>Math.round(Math.max(0,Math.min(100,(x-inset)*100/(width-2*inset))));
@@ -51,57 +50,102 @@ const Hill = (() => {
       </pattern>
     </defs>
     <g stroke-linecap="round" stroke-linejoin="round" fill="none">
-      ${details?put(cloud,w*.093,top-10,1.15)+put(cloud,w*.193,top-29,.66)+put(birds,w*.292,top-21,.84)+
-      put(sun,w*.863,top-30,1.02)+put(cloud,w*.81,top-9,1.12):smallSky}
+      <g class="sky">${details?put(cloud,w*.093,top-10,1.15)+put(cloud,w*.193,top-29,.66)+put(birds,w*.292,top-21,.84)+
+      put(sun,w*.863,top-30,1.02)+put(cloud,w*.81,top-9,1.12):smallSky}</g>
       <polygon points="${line}" fill="url(#meadow-${id})"/>
       <polygon points="${line}" fill="url(#grain-${id})"/>
       ${details?grass+put(flowers,X(37),floor-14,.87)+put(flowers,X(62),floor-27,.66):''}
       <path d="M0 ${floor}H${w}" stroke="#c7cec4" stroke-width="1.4"/>
       <path d="M${w/2} ${top}V${floor}" stroke="#759e80" stroke-dasharray="4 5" stroke-width="1.6"/>
       <polyline points="${line}" stroke="var(--hill-edge, #254a31)" stroke-width="${compact?2.1:2.9}"/>
-      ${put(pennant,w/2,top,compact||w<500 ? .8 : 1)}
+      <g class="pennant">${put(pennant,w/2,top,compact||w<500 ? .8 : 1)}</g>
     </g>`;
   }
+  // Only draw inline names when every label fits. Measure the actual SVG font
+  // and artwork once per layout, then reuse the measurements while dragging.
+  function measure(box,svg,scopes){
+    const labels=svg.querySelector('.points');
+    labels.innerHTML=scopes.map(h=>`<text class="scopeName">${esc(h.name)}</text>`).join('');
+    box.widths=Array.from(labels.children,text=>Math.ceil(text.getComputedTextLength())+4);
+    const frame=svg.getBoundingClientRect();
+    box.art=Array.from(svg.querySelectorAll('.sky > g,.pennant path'),item=>{
+      const r=item.getBoundingClientRect();
+      return {left:r.left-frame.left-5,right:r.right-frame.left+5,top:r.top-frame.top-4,bottom:r.bottom-frame.top+4};
+    });
+  }
+  function labelPositions(box,points){
+    if(box.width<680||points.length>7)return null;
+    const used=box.art.slice(),names=[];
+    for(const [i,p] of points.entries()){
+      const width=box.widths[i];
+      if(p.dx||p.dy||width>box.width*.36)return null;
+      const outside=p.x<=box.width/2?p.x-20-width:p.x+20;
+      const above=Math.max(5,Math.min(box.width-width-5,p.x-width/2));
+      const inward=Math.max(above,Math.min(above+width,box.width/2));
+      const high=Math.min(p.y-31,box.Y(box.position(inward))-15);
+      const candidates=[[outside,p.y-5],[above,high],[outside,p.y-26]];
+      const position=candidates.find(([x,y])=>{
+        if(x<4||x+width>box.width-4||y<20||p.y-y>66)return false;
+        const overlaps=r=>r.left<x+width+4&&r.right>x-4&&r.top<y+8&&r.bottom>y-17;
+        return !used.some(overlaps)&&!points.some(q=>overlaps({
+          left:q.x-14,right:q.x+14,top:q.y-14,bottom:q.y+14
+        }));
+      });
+      if(!position)return null;
+      const [x,y]=position;
+      used.push({left:x,right:x+width,top:y-16,bottom:y+7});
+      names.push({x,y});
+    }
+    return names;
+  }
+  function placePoint(box,points,pos){
+    const x=box.X(pos),y=box.Y(pos);
+    const free=(cx,cy)=>!points.some(p=>Math.hypot(p.x-cx,p.y-cy)<27);
+    if(free(x,y))return {x,y};
+    // Keep stacked markers on their true horizontal position whenever
+    // possible. Overflow into neighboring stacks with a line to the curve.
+    for(let col=0;col<box.width;col+=28){
+      for(let row=0;row<box.height;row+=28){
+        for(const dx of col?[-col,col]:[0])for(const dy of row?[-row,row]:[0]){
+          const cx=x+dx,cy=y+dy;
+          if(cx<14||cx>box.width-14||cy<14||cy>box.floor||!free(cx,cy))continue;
+          if(box.art.some(r=>cx>r.left-12&&cx<r.right+12&&cy>r.top-12&&cy<r.bottom+12))continue;
+          return {x:cx,y:cy,dx,dy};
+        }
+      }
+    }
+    return {x,y};
+  }
   function markers(box,scopes,interactive=true){
-    const {width:w,X,Y}=box;
-    const small=w<680, size=small?13:15;
-    const used=[];
-    const points=scopes.map(({pos})=>({x:X(pos),y:Y(pos)}));
-    return scopes.map((scope,i)=>{
-      const {x,y}=points[i],left=scope.pos<50;
+    const points=[];
+    for(const {pos} of scopes)points.push(placePoint(box,points,pos));
+    const names=labelPositions(box,points);
+    const stems=points.map(({x,y,dx,dy})=>dx||dy?`<path d="M${x} ${y}l${-dx} ${-dy}" stroke="var(--muted)" stroke-width="1.5"/>`:'').join('');
+    return stems+scopes.map((scope,i)=>{
+      const {x,y}=points[i];
       const color=palette[scope.color%palette.length];
-      // Prefer the outside of the curve. Use a numbered key if the chart gets crowded.
-      const estimate=Math.max(28,scope.name.length*size*.57);
-      const nearEdge=(left?x:w-x)<estimate+26;
-      let tx=nearEdge?Math.max(estimate/2+3,Math.min(w-estimate/2-3,x)):x+(left?-19:19);
-      let ty=y-(nearEdge?Math.max(28, Math.abs(y-Y(scope.pos+(left?1:-1)*estimate*50/w))+14):5);
-      const anchor=nearEdge?'middle':(left?'end':'start');
-      const l=tx-(nearEdge?estimate/2:left?estimate:0),r=l+estimate;
-      const crowded=()=>used.some(v=>Math.abs(v.y-ty)<size+9 && l<v.r+10 && r>v.l-10)||
-        points.some((p,j)=>j!==i&&p.x>l-16&&p.x<r+16&&Math.abs(p.y-ty+5)<24);
-      while(ty>=size+4&&crowded())ty-=size+11;
-      if(ty<size+4||estimate>w*.32||small||scopes.length>7)ty=-1;
-      else used.push({l,r,y:ty});
       const style=interactive?`class="marker" data-hill="${i}" role="button" tabindex="0" aria-label="${esc(scope.name)}. ${scope.pos<50?'Uphill':'Downhill'}. Open scope or move with arrow keys."`:'';
+      const radius=names?10.6:12.4;
       return `<g ${style} fill="${color}">
         <title>${esc(scope.name)}</title>
-        <circle cx="${x}" cy="${y}" r="19" fill="transparent"/>
+        <circle cx="${x}" cy="${y}" r="14" fill="transparent"/>
         <circle class="ring" cx="${x}" cy="${y}" r="14" opacity=".12"/>
-        <circle cx="${x}" cy="${y+.8}" r="11.6" fill="#17291e" opacity=".25"/>
-        <circle cx="${x}" cy="${y}" r="10.6" stroke="white" stroke-width="2.6"/>
-        ${ty<0?`<text x="${x}" y="${y+4}" text-anchor="middle" fill="white" font-size="11" font-weight="800">${i+1}</text>`:
-        `<text x="${tx}" y="${ty}" fill="var(--ink, ${ink})" font-size="${size}" font-weight="650" stroke="var(--surface, white)" stroke-width="5" stroke-linejoin="round" paint-order="stroke" text-anchor="${anchor}">${esc(scope.name)}</text>`}
+        <circle cx="${x}" cy="${y+.8}" r="${radius+1}" fill="#17291e" opacity=".25"/>
+        <circle cx="${x}" cy="${y}" r="${radius}" stroke="white" stroke-width="2.6"/>
+        ${names?`<text class="scopeName" x="${names[i].x}" y="${names[i].y}">${esc(scope.name)}</text>`:
+        `<text class="pointNumber" x="${x}" y="${y+4}" text-anchor="middle" fill="${numberInk(scope.color)}" font-size="${i<99?12:10}" font-weight="800">${i+1}</text>`}
       </g>`;
     }).join('');
   }
+  const numberInk=color=>[1,2,3,4].includes(color)?'#101411':'white';
   function draw(el,scopes,interactive=true){
     const box=layout(el.clientWidth||980,el.clientHeight||230);
-    const id=el.dataset.graph;
     const svg=el.querySelector('svg');
     svg.setAttribute('viewBox',`0 0 ${box.width} ${box.height}`);
-    const labels=markers(box,scopes,interactive);
-    svg.innerHTML=landscape(box,id,!interactive)+`<g class="points">${labels}</g>`;
+    svg.innerHTML=landscape(box,el.dataset.graph,!interactive)+'<g class="points"></g>';
+    measure(box,svg,scopes);
+    svg.querySelector('.points').innerHTML=markers(box,scopes,interactive);
     return box;
   }
-  return {palette,layout,landscape,markers,draw};
+  return {palette,numberInk,markers,draw};
 })();

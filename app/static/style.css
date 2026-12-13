@@ -87,15 +87,12 @@ main.personal{max-width:1030px}
 #more{position:absolute;top:29px;right:calc(var(--side)*.68)}
 #status{position:absolute;top:32px;left:calc(var(--side)*.68)}
 .personalhead h1{width:50%}
-#status{gap:4px;padding:7px 10px 7px 11px;border-radius:40px;color:var(--green);background:var(--mint);line-height:1.3}
-#status:has(.state-1){background:#fff3d4;color:#844c05}
-#status:has(.state-2){background:#ffe5de;color:#b73324}
-#status:has(.state-3),#status:has(.state--1){background:#f0f0eb;color:#65675f}
-#status:has(.state-4){background:#e5f1ff;color:#1760a8}
-#status:hover{box-shadow:inset 0 0 0 1px #2b312b38}
-.status{color:var(--tone);font-size:13px;font-weight:640;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
-.status i{width:8px;height:8px;border-radius:50%;background:var(--spot,#898e87)}
-.state-0{--tone:#126d46;--spot:#20a363}.state-1{--tone:#925a00;--spot:#eca219}.state-2{--tone:#ac3022;--spot:#e4442e}.state-3{--tone:#636660;--spot:#818984}.state-4{--tone:#2169ab;--spot:#328ce8}
+#status{padding:5px 7px;gap:3px;top:29px;min-height:38px;border-radius:20px;color:var(--muted)}
+#status:hover,#status[aria-expanded=true]{background:var(--faint);color:var(--ink)}
+.status{display:inline-flex;flex:none;vertical-align:middle}
+#status .status{pointer-events:none}
+#status .status svg{width:26px;height:26px}
+#popup button svg+svg{margin-left:auto}
 .projecthead nav{gap:clamp(24px,2.75vw,44px);margin-top:7px}
 .projecthead nav button{padding:15px 3px 18px;font-weight:555}
 .projecthead nav button[aria-current]{font-weight:720}
@@ -113,12 +110,13 @@ main.personal{max-width:1030px}
 #chart{margin:8px auto 0}
 .graph{height:clamp(200px,16vw,238px);position:relative;user-select:none;-webkit-user-select:none}
 .graph svg{width:100%;height:100%;overflow:visible;font-family:Inter,"Segoe UI",sans-serif;letter-spacing:-.025em}
+.graph .scopeName{font:650 15px Inter,"Segoe UI",sans-serif;fill:var(--ink);stroke:var(--surface);stroke-width:4;stroke-linejoin:round;paint-order:stroke fill}
 .marker{cursor:grab;outline:none;touch-action:none}
 .marker text{cursor:pointer}
 .marker .ring{transition:opacity .15s,r .15s}
 .marker:hover .ring,.marker:focus-visible .ring{opacity:.32;r:17px}
 .marker:active{cursor:grabbing}
-.marker:hover text{text-decoration:underline}
+.marker:hover .scopeName{text-decoration:underline}
 .axis{display:flex;color:#565e54;font-size:14.5px;font-weight:570;letter-spacing:-.015em;line-height:1.5;margin:6px 0 0}
 .axis span{display:flex;align-items:center;justify-content:center;gap:12px;width:50%}
 .axis svg{fill:none;stroke:#58655a;stroke-width:1.95;stroke-linecap:round;stroke-linejoin:round}
@@ -126,9 +124,9 @@ main.personal{max-width:1030px}
 .boardblock .sectionhead{margin-bottom:15px}
 .invite{text-align:center;padding:18px 0 0}
 .scopeKey,.scopeEditor{margin:18px 0;gap:10px 16px;flex-wrap:wrap;justify-content:center}
-.scope{font-weight:560;font-size:14px;overflow-wrap:anywhere;text-align:left}
+.scope{max-width:100%;font-weight:560;font-size:14px;overflow-wrap:anywhere;text-align:left}
 .scope:disabled{opacity:1}
-.key{color:white;display:grid;place-items:center;min-width:21px;height:21px;border-radius:50%;font-weight:730;font-size:12px}
+.key{flex:none;display:grid;place-items:center;min-width:23px;height:23px;border-radius:50%;font-weight:730;font-size:12px}
 .editing :is(.boardblock,.further,#editChart,#history,.invite,.scopeKey){display:none}
 .editing .heading:after{content:'Editing';color:var(--green);font-size:13px;font-weight:600}
 #editarea{text-align:center;margin:26px auto 0;border-top:1px solid var(--line);padding-top:20px}
@@ -726,3 +724,28 @@ button[data-key]{position:relative}
 }
 .showKeys .card:not(:focus-within) [data-key]::after{display:none}
 #choices .favorite svg{color:var(--sun)}
+
+/* Board filters live above the lanes, without covering the rest of the page. */
+#filter.filtered,#filter[aria-expanded=true]{background:var(--mint);border-color:var(--green);color:var(--deep)}
+#filters{
+  position:absolute;inset:auto;margin:0;width:min(328px,100% - 48px);max-height:calc(100dvh - 26px);
+  background:var(--surface);color:var(--ink);border:1px solid var(--edge);border-radius:16px;
+  padding:15px 19px 17px;gap:14px;box-shadow:0 12px 40px #172f2126,0 2px 6px var(--shade)
+}
+#filters:not(:popover-open){display:none}
+#filters:popover-open{animation:appear .14s ease-out}
+#closeFilters{margin:-3px -6px -3px 0}
+#filters .filterSearch{position:relative}
+.filterSearch svg{position:absolute;top:50%;left:12px;transform:translateY(-50%);color:var(--muted)}
+#filters input{padding-left:37px}
+#filters select,#filters input{font-size:14px}
+#filters output{color:var(--muted);font-size:14px}
+#filters #clear:disabled{text-decoration:none}
+@media(max-width:680px){
+  .wide .content:has(#filters:popover-open) .boardResults{padding-top:var(--filter-height)}
+  #filters{width:calc(100% - 48px);gap:10px;padding:12px 14px}
+  #filters:has(select[name=label]):has(select[name=scope]){grid-template-columns:repeat(2,minmax(0,1fr))}
+  #filters :is(.between,.filterSearch){grid-column:1/-1}
+  #filters label{font-size:13px;gap:4px}
+  #filters select{padding:8px}
+}

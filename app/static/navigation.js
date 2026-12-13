@@ -8,21 +8,20 @@ let afterReturn='',view=null, docsTab='All', entryNumber=0, restoring=false, cha
 const chartViews=new Set(['chart-update','edit-scope','new-scope']);
 const tabNames=['All','Documents','Emails','Files'];
 const defaultPage={
-  card:0,'edit-card':0,'new-card':0,filter:0,settings:0,column:0,'new-column':0,
+  card:0,'edit-card':0,'new-card':0,settings:0,column:0,'new-column':0,
   history:1,scope:1,'chart-update':1,'new-scope':1,'edit-scope':1,rename:1,
   'global-check-in':4,'global-answer':4,'global-schedule':4,'global-new-schedule':4,
   'check-in':2,answer:2,schedule:2,'new-schedule':2,document:3,'edit-document':3,'new-document':3,email:3,file:3,
-  'new-project':6,shortcuts:6,folder:6,'new-folder':6,'edit-folder':6
+  'new-project':6,shortcuts:6
 };
 const fixedLabels={
-  'edit-card':'Edit card','new-card':'New card',settings:'Board settings',filter:'Filter',
+  'edit-card':'Edit card','new-card':'New card',settings:'Board settings',
   'chart-update':'Hill update',history:'History',scope:'Scope',column:'Edit column',
   'check-in':'Check-in','edit-document':'Edit document','new-document':'New document',
   'new-project':'New project',shortcuts:'Keyboard shortcuts'
 };
 function screenTitle(){
   if(!view)return pages[page];
-  if(view.kind==='folder')return db.folders.find(f=>f.id===view.id)?.name||pages[page];
   if(view.kind==='card')return 'Card #'+view.id;
   return fixedLabels[view.kind]||$('.formTitle',sheet)?.textContent||pages[page];
 }
@@ -109,7 +108,7 @@ function selectDocsTab(tab){
 function openView(kind,id=null,extra={},p=project){
   const sameProject=page<4&&p.id===project.id;
   const contextual=sameProject||kind==='shortcuts'||kind==='new-project';
-  const base=kind.endsWith('folder')?6:kind.startsWith('global-')?4:contextual?page:defaultPage[kind];
+  const base=kind.startsWith('global-')?4:contextual?page:defaultPage[kind];
   return visit(base,p,{kind,id,extra});
 }
 function back(){
@@ -140,7 +139,8 @@ function loadRoute(direction='next'){
     docsTab=state.docsTab||'All';
     filter=state.filter||'';query=state.query||'';scopeFilter=state.scopeFilter||'';
     if(state.lanes)folded.set(project.id,new Set(state.lanes));
-    view=state.view;
+    // Retired screens in a restored tab belong to the underlying board or home.
+    view=state.view&&Object.hasOwn(defaultPage,state.view.kind)?state.view:null;
   }else{
     // A bookmarked detail always has a parent in this tab, including on file://.
     changePage(dest.index,dest.p);
@@ -199,15 +199,11 @@ function drawView(){
     case 'global-check-in':case 'global-answer':case 'global-schedule':case 'global-new-schedule':
     case 'check-in':case 'answer':case 'schedule':case 'new-schedule':
       return Checkins.draw(kind,id);
-    case 'folder':return existing(db.folders,folder=>Home.render($('.content'),folder));
-    case 'new-folder':Home.folderForm();break;
-    case 'edit-folder':return existing(db.folders,Home.folderForm);
     case 'rename':drawProjectForm(false);break;
     case 'new-project':drawProjectForm(true);break;
     case 'settings':drawSettings();break;
     case 'column':return existing(project.columns,drawColumn);
     case 'new-column':drawColumn();break;
-    case 'filter':drawFilter();break;
     case 'shortcuts':drawKeys();break;
     case 'history':drawChartHistory();break;
     case 'scope':return existing(project.hills,drawScope);
@@ -230,7 +226,7 @@ function filePage(f,p=project){openView('file',f.id,{},p)}
 function mailForm(m,p=project){openView('email',m.id,{},p)}
 function checkForm(c,p=project){Checkins.open(p,c)}
 function projectForm(create){
-  openView(create?'new-project':'rename',null,{folder:view?.kind==='folder'?view.id:''});
+  openView(create?'new-project':'rename');
 }
 function boardSettings(){openView('settings')}
 function columnForm(col){openView(col?'column':'new-column',col?.id)}

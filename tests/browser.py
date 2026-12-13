@@ -141,7 +141,9 @@ def verify(browser, url):
     trail('site/board','#filter')
     click('#filter')
     page.fill('input[name=q]', 'homepage')
-    click('footer .primary')
+    expect(page.locator('.card')).to_have_count(1)
+    page.keyboard.press('Escape')
+    expect(page.locator('#filters')).to_be_hidden()
     click('.cardOpen')
     expect(page.locator('.post, .stampInk, #setMark')).to_have_count(0)
     page.go_back()
@@ -351,7 +353,8 @@ def verify_failures(browser, url):
     page.goto(url+'#site/board')
     loc('#filter').click()
     page.fill('input[name=q]', 'review')
-    loc('footer .primary').click()
+    page.keyboard.press('Enter')
+    expect(loc('#filters')).to_be_hidden()
     loc('#reset').wait_for()
     page.keyboard.press('c')
     page.fill('input[name=title]', 'Review retry')
@@ -382,6 +385,90 @@ def verify_failures(browser, url):
     print('Failure recovery passed:', url)
 
 
+def verify_graph_and_filters(browser, url):
+    page = browser.new_page(viewport={'width': 1320, 'height': 820}, reduced_motion='reduce')
+    page.set_default_timeout(5000)
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    loc = page.locator
+    page.goto(url+'#site/overview')
+    expect(loc('.scopeName')).to_have_count(5)
+    assert page.evaluate('''() => {
+      const area=document.querySelector('.graph').getBoundingClientRect();
+      const names=Array.from(document.querySelectorAll('.scopeName'),el=>el.getBoundingClientRect());
+      const obstructions=Array.from(document.querySelectorAll('.sky > g,.pennant path,.marker .ring'),
+        el=>el.getBoundingClientRect());
+      return names.every((r,i)=>r.width>0&&r.left>=area.left&&r.right<=area.right&&
+        r.top>=area.top&&r.bottom<=area.bottom&&names.slice(i+1).concat(obstructions)
+          .every(o=>r.left>=o.right||r.right<=o.left||r.top>=o.bottom||r.bottom<=o.top));
+    }''')
+    page.evaluate('''() => {
+      const p=project;
+      p.hills.forEach((h,i)=>{h.pos=50;h.name='Planning '+i});
+      p.hills[3].name='W'.repeat(140);
+      p.history[0].hills=structuredClone(p.hills);
+      render();
+    }''')
+    for width in (1320, 360):
+        page.set_viewport_size(dict(width=width,height=820))
+        expect(loc('.pointNumber')).to_have_count(5)
+        expect(loc('.scopeKey')).to_be_visible()
+        expect(loc('.scopeKey')).to_contain_text('W'*140)
+        assert page.evaluate('''() => {
+          const points=Array.from(document.querySelectorAll('.pointNumber'),el=>el.getBoundingClientRect());
+          return document.documentElement.scrollWidth<=innerWidth &&
+            points.every((r,i)=>points.slice(i+1).every(o=>
+              r.left>=o.right||r.right<=o.left||r.top>=o.bottom||r.bottom<=o.top));
+        }''')
+    loc('#history').click()
+    expect(loc('.snapshot .scopeKey')).to_be_visible()
+    page.go_back()
+    loc('.scopeKey .scope').first.click()
+    expect(page).to_have_url(url+'#site/scope/0')
+    loc('#scopeBoard').click()
+    expect(page).to_have_url(url+'#site/board')
+    expect(loc('#reset')).to_contain_text('Planning 0')
+    loc('#reset').click()
+    expect(loc('.card')).to_have_count(7)
+    before=page.evaluate('history.length')
+    loc('#filter').click()
+    expect(loc('[name=q]')).to_be_focused()
+    expect(loc('#pageSheet')).to_be_hidden()
+    expect(loc('#filters')).to_be_in_viewport()
+    loc('[name=q]').fill('review')
+    expect(loc('.card')).to_have_count(2)
+    expect(loc('#matchCount')).to_have_text('2 cards')
+    loc('[name=label]').select_option('Test')
+    loc('[name=scope]').select_option('2')
+    expect(loc('.card')).to_have_count(1)
+    expect(loc('.cardOpen')).to_have_text('Review feedback')
+    assert page.evaluate('''() => document.querySelector('#filters').getBoundingClientRect().bottom
+      < document.querySelector('.card').getBoundingClientRect().top''')
+    loc('[name=q]').fill('missing')
+    expect(loc('#matchCount')).to_have_text('No matching cards')
+    loc('#clear').click()
+    expect(loc('.card')).to_have_count(7)
+    loc('[name=q]').fill('Later')
+    expect(loc('[data-lane="-1"] .cardOpen')).to_be_visible()
+    loc('h1').click()
+    expect(loc('#filters')).to_be_hidden()
+    expect(page).to_have_url(url+'#site/board')
+    assert page.evaluate('history.length')==before
+    loc('.cardOpen').click()
+    page.go_back()
+    expect(loc('#reset')).to_contain_text('Later')
+    loc('#reset').click()
+    expect(loc('.lane.folded')).to_have_count(2)
+    loc('#create').click()
+    loc('[name=quickTitle]').fill('Pending draft')
+    loc('#filter').click()
+    expect(loc('#filters')).to_be_hidden()
+    expect(loc('[name=quickTitle]')).to_have_value('Pending draft')
+    assert not errors,errors
+    page.close()
+    print('Hill labels and live board filters passed:',url)
+
+
 def verify_home(browser, url):
     """Home organization, shortcut discovery and returning to a previous layout."""
     page = browser.new_page(viewport={'width': 1380, 'height': 850}, color_scheme='light')
@@ -400,43 +487,56 @@ def verify_home(browser, url):
 
     page.goto(url)
     expect(loc('.projectTile')).to_have_count(3)
-    click('#newFolder')
-    page.fill('input[name=name]', 'Client projects')
-    loc('.folderChoices label:has-text("Operations") input').check()
-    save()
-    expect(loc('.folderTile')).to_contain_text('1 project')
-    expect(loc('.projectTile')).to_have_count(2)
-    click('.folderTile')
-    folder = page.url
-    assert '#folder/' in folder
+    expect(loc('.scene,#newFolder,.folderTile,.emptyTile')).to_have_count(0)
+    # A legacy folder is ignored. Every tile remains visible.
+    page.evaluate('''() => {
+        db.folders=[{id:'prior',name:'Client projects'}];
+        db.projects[2].folder='prior';
+        render();
+    }''')
+    expect(loc('.projectTile')).to_have_count(3)
+    save('[data-project="ops"] .star')
     page.reload()
-    expect(loc('.projectLink')).to_contain_text('Operations')
-    save('.star')
-    expect(loc('.star')).to_have_attribute('aria-pressed', 'true')
+    expect(loc('.projectLink').first).to_contain_text('Operations')
+    expect(loc('.star').first).to_have_attribute('aria-pressed', 'true')
+    save('[data-project="ops"] .star')
+    # Press and release on blank space well below the title.
+    tile=loc('[data-project="site"]')
+    box=tile.bounding_box()
+    tile.click(position={'x': box['width']/2, 'y':box['height']*.68}, delay=100)
+    expect(page).to_have_url(url + '#site/overview')
+    for status in ('On track','At risk','Off track','On hold','Complete'):
+        click('#status')
+        save('#popup button:has-text("'+status+'")')
+        expect(loc('#status .status')).to_have_attribute('aria-label',status)
+        expect(loc('#status')).to_have_text('')
+    click('#home')
+    expect(loc('.status')).to_have_attribute('aria-label','Complete')
+    expect(loc('.status svg')).to_have_count(1)
     page.keyboard.press('n')
-    expect(loc('select[name=folder]')).to_have_value(folder.split('/')[-1])
+    expect(loc('select[name=folder]')).to_have_count(0)
     page.fill('input[name=name]', 'Spring')
     page.fill('input[name=description]', 'First steps')
     save()
     expect(loc('h1')).to_have_text('Spring')
     page.go_back()
-    expect(page).to_have_url(folder)
+    expect(page).to_have_url(url + '#projects')
     expect(loc('.description')).to_have_text('First steps')
-    click('#allProjects')
-    page.reload()
-    expect(loc('.folderTile')).to_contain_text('2 projects')
-    expect(loc('.projectLink').first).to_contain_text('Operations')
-    save('.star')
-    expect(loc('.projectTile')).to_have_count(2)
+    click('[data-project="ops"] .tileDocs')
+    expect(loc('#chooseFiles')).to_be_visible()
+    page.set_input_files('#uploads',dict(name='paper.txt',mimeType='text/plain',buffer=b'Notes'))
+    expect(loc('.doc')).to_have_count(1)
+    expect(loc('#chooseFiles')).to_have_count(0)
+    expect(loc('#upload')).to_be_visible()
+    click('#home')
+    click('[data-project="app"] .tileDocs')
+    expect(loc('.doc')).to_have_count(1)
+    expect(loc('#chooseFiles')).to_have_count(0)
+    click('#home')
     click('#expandGrid')
     expect(loc('.week')).to_be_hidden()
     click('.tileDocs')
-    page.keyboard.press('Shift+j')
-    page.fill('.jumpSearch input', 'Client projects')
-    page.keyboard.press('Enter')
-    expect(page).to_have_url(folder)
-    expect(loc('.projecthead')).to_have_count(0)
-    page.go_back()
+    expect(loc('#chooseFiles')).to_have_count(0)
     create = page.get_by_role('button', name='New document', exact=True)
     expect(create).to_have_text('')
     page.evaluate("Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})))")
@@ -463,16 +563,9 @@ def verify_home(browser, url):
     expect(page).to_have_url(url + '#site/document/brief')
     page.go_back()
     expect(loc('#expandActivity')).to_have_attribute('aria-expanded', 'true')
-    page.keyboard.press('Shift+j')
-    page.fill('.jumpSearch input', 'Client projects')
-    page.keyboard.press('Enter')
-    expect(page).to_have_url(folder)
-    click('#editFolder')
-    page.once('dialog', lambda d: d.accept())
-    save('#delete')
-    expect(page).to_have_url(url + '#projects')
-    expect(loc('.projectTile')).to_have_count(4)
-    expect(loc('.folderTile')).to_have_count(0)
+    page.keyboard.press('j')
+    expect(loc('#choices')).not_to_contain_text('New folder')
+    page.keyboard.press('Escape')
     click('.projectLink:has-text("Spring")')
     click('#more')
     click('#popup button:has-text("Edit project")')
@@ -486,7 +579,7 @@ def verify_home(browser, url):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
     assert not errors, errors
     page.close()
-    print('Home, folders, stars, quick actions and activity links passed:', url)
+    print('Home, status icons, stars, uploads, quick actions and activity links passed:', url)
 
 
 def verify_personal(browser, url):
@@ -637,6 +730,7 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel='chrome',headless=True)
         try:
+            run_checks(browser, verify_graph_and_filters)
             run_checks(browser, verify_home)
             run_checks(browser, verify_personal)
             run_checks(browser, verify, verify_review, verify_failures)

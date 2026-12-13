@@ -66,13 +66,6 @@ def validate_state(data, previous):
     pins = data.get('pins', [])
     if not isinstance(pins, list) or any(type(i) is not int for i in pins):
         raise ValueError('Invalid pins')
-    folders = data.get('folders', [])
-    if not isinstance(folders, list):
-        raise ValueError('Invalid folders')
-    folder_ids = {key(folder) for folder in folders}
-    if len(folders) != len(folder_ids) or any(not label(f['name']) for f in folders):
-        raise ValueError('Invalid folders')
-    folder_ids.add('')  # Projects at the top level have no folder.
     ids = {key(p) for p in projects}
     if len(ids) != len(projects) or not {key(p) for p in previous['projects']} <= ids:
         raise ValueError('Invalid projects')
@@ -81,8 +74,7 @@ def validate_state(data, previous):
     card_ids = set()
     for p in projects:
         validate_checkins(p)
-        if (p.get('folder', '') not in folder_ids or
-                not isinstance(p.get('starred', False), bool) or
+        if (not isinstance(p.get('starred', False), bool) or
                 not isinstance(p.get('description', ''), str)):
             raise ValueError('Invalid project details')
         if not label(p['name']):
