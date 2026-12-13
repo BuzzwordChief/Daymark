@@ -10,7 +10,7 @@ const Checklist=(()=>{
   function row(step={},editing=true){
     const checkbox=`<input type="checkbox" ${editing?'aria-label="Completed"':''} ${step.done?'checked':''}>`;
     return `<div class="step">${handle()}${editing?`
-      ${checkbox}<input aria-label="Step" type="text" placeholder="Next step" value="${esc(step.text)}">
+      ${checkbox}<input aria-label="Step" type="text" placeholder="Next step, or paste a list" value="${esc(step.text)}">
       <button type="button" aria-label="Remove step" class="icon removeStep">${icon('x',15)}</button>`:
       `<label>${checkbox}<span>${esc(step.text)}</span></label>`}</div>`;
   }
@@ -76,9 +76,37 @@ const Checklist=(()=>{
     else list.insertAdjacentHTML('beforeend',row());
     $('input[type=text]',after?after.nextElementSibling:list.lastElementChild).focus();
   }
+  function pasteList(e){
+    const input=e.target;
+    if(!input.matches('input[type=text]')||!e.clipboardData)return;
+    const lines=e.clipboardData.getData('text/plain').split(/\r\n?|\n/).map(s=>s.trim()).filter(Boolean);
+    if(lines.length<2)return;
+    e.preventDefault();
+    const steps=lines.map(line=>{
+      const bare=line.replace(/^(?:[-*+•‣–]|\d+[.)])\s+/,'');
+      const mark=/^(\[[ xX]\]|☐|☑|✓)\s+/.exec(bare);
+      return {text:mark?bare.slice(mark[0].length):bare,done:!!mark&&!['[ ]','☐'].includes(mark[1])};
+    });
+    const step=input.closest('.step'),check=$('input[type=checkbox]',step);
+    const prefix=input.value.slice(0,input.selectionStart),suffix=input.value.slice(input.selectionEnd);
+    input.value=prefix+steps[0].text;
+    check.checked=check.checked||steps[0].done;
+    steps.at(-1).text+=suffix;
+    const batch=document.createElement('template');
+    batch.innerHTML=steps.slice(1).map(s=>row(s)).join('');
+    const last=batch.content.lastElementChild,field=$('input[type=text]',last);
+    step.after(batch.content);
+    field.focus();
+    const end=field.value.length-suffix.length;
+    field.setSelectionRange(end,end);
+    markDirty();
+    motion(last,[{opacity:.35,translate:'0 -5px'},{opacity:1,translate:'0 0'}]);
+    toast(steps.length+' checklist steps pasted');
+  }
   function edit(){
     const list=$('#steps');
     bind(list,markDirty);
+    list.onpaste=pasteList;
     $('#step').onclick=()=>add();
     list.onclick=e=>{
       const button=e.target.closest('.removeStep');

@@ -34,6 +34,7 @@ function route(){
 function snapshot(){
   return {daymark:true,version:2,entryNumber,page,project:project?.id,filter,query,scopeFilter,
     view,docsTab,home:page===6?Home.snapshot():undefined,y:scrollY,x:$('.board')?.scrollLeft||0,
+    day:page===5&&!view?{filter:$('.dayHeader input')?.value,done:$('.dayDone')?.open}:undefined,
     lanes:project&&folded.has(project.id)?[...folded.get(project.id)]:null};
 }
 function remember(){
@@ -58,7 +59,7 @@ function changePage(index,p,scope=''){
 function paint(direction='next',state={}){
   closeSheet();closeJump();
   if(direction!=='refresh')$('#toast').hidden=true;
-  render();
+  render(state.day);
   if(view&&!drawView()){
     // An edit and its reader may both refer to a deleted item. Walk only
     // through Daymark entries, stopping at the first surviving caller.

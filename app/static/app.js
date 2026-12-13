@@ -172,12 +172,19 @@ let chartObserver, editHills=null;
 window.addEventListener('beforeunload',event=>{
   if((sheet.open&&sheet.dirty)||QuickEdit.dirty||(editHills&&chartChanged())||busy||$('#inlineCard input')?.value){event.preventDefault();event.returnValue=true}
 });
-function toast(message,duration=2600) {
+function toast(message,duration=2600,undo=null) {
   clearTimeout(timer);
-  document.body.append($('#toast'));
-  $('#toast').textContent=message;
-  $('#toast').hidden=false;
-  timer=setTimeout(()=>$('#toast').hidden=true,duration);
+  const notice=$('#toast');
+  document.body.append(notice);
+  notice.textContent=message;
+  if(undo){
+    const button=document.createElement('button');
+    button.textContent='Undo';
+    button.onclick=undo;
+    notice.append(button);
+  }
+  notice.hidden=false;
+  timer=setTimeout(()=>{notice.hidden=true;notice.replaceChildren()},duration);
 }
 function load(payload) {
   db=payload.data;
@@ -309,7 +316,7 @@ async function setProjectStatus(status){
   $('#status').focus({preventScroll:true});
   toast(isComplete(p)?'Moved to Completed projects':reopening?'Project reopened':'Status updated');
 }
-function render(){
+function render(day){
   closeMenu();
   QuickEdit.close();
   chartObserver?.disconnect();
@@ -322,13 +329,13 @@ function render(){
     <button id="launcher" aria-haspopup="dialog" aria-expanded="false" aria-controls="jump" aria-label="Daymark quick menu" data-hint="Search or jump" data-key="J">
       <img src="mark.svg" width="36" alt="">Daymark${icon('down',17)}
     </button>
-    <div class="tools">${home?'':control('search','Search','search','icon')}
+    <div class="tools">${page<4?control('search','Search this project','search','icon'):''}
     <button id="theme" class="icon" type="button"></button></div></div>`;
   applyTheme();
   $('#theme').onclick=switchTheme;
   $('#launcher').onclick=toggleJump;
-  if(!home){
-    $('#home').onclick=()=>go(6);
+  if(!home)$('#home').onclick=()=>go(6);
+  if(page<4){
     $('#search').setAttribute('aria-controls','jump');
     $('#search').onclick=toggleJump;
   }
@@ -344,13 +351,22 @@ function render(){
     $('#editProject').onclick=()=>projectForm(false);
     drawProjectStatus();
   }
-  $$('[data-go]').forEach(b=>{
+  const tabs=$$('.projecthead nav button');
+  tabs.forEach((b,i)=>{
     if(page===+b.dataset.go)b.setAttribute('aria-current','page');
-    b.onclick=()=>go(+b.dataset.go);
+    b.onclick=e=>{
+      if(visit(+b.dataset.go,project,null)&&e.detail===0)
+        $('.projecthead nav [aria-current]')?.focus({preventScroll:true});
+    };
+    b.onkeydown=e=>{
+      if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+      const index={ArrowLeft:(i+tabs.length-1)%tabs.length,ArrowRight:(i+1)%tabs.length,Home:0,End:tabs.length-1}[e.key];
+      if(index!==undefined){e.preventDefault();tabs[index].focus()}
+    };
   });
   animateProjectTab(previousTab);
   if(!view||view.kind==='chart-update'){
-    const screens={0:board,1:overview,2:Checkins.renderPage,3:docs,4:Checkins.renderPage,5:myDay,6:Home.render,7:Home.renderCompleted};
+    const screens={0:board,1:overview,2:Checkins.renderPage,3:docs,4:Checkins.renderPage,5:el=>myDay(el,day?.filter,day?.done),6:Home.render,7:Home.renderCompleted};
     screens[page]($('.content'));
   }
   drawPins();
@@ -412,20 +428,6 @@ function agendaPreview(rows){
   return `<details class="nextUp"><summary>${icon('date',17)}<b>Coming up</b>
     <span>${when(row.day)} · ${esc(row.title)}</span>${rows.length>1?`<em>+${rows.length-1}</em>`:''}${icon('down',16)}</summary>
     ${agendaHTML(rows)}</details>`;
-}
-function myDay(el){
-  const active=allCards(activeProjects()).filter(({c})=>isOpen(c));
-  const due=active.filter(({c})=>c.due&&c.due<=iso()).sort((a,b)=>a.c.due.localeCompare(b.c.due));
-  const checkups=upcoming().filter(row=>row.check);
-  const later=active.filter(item=>item.c.lane!==MAYBE&&!due.includes(item));
-  const waiting=active.filter(item=>item.c.lane===MAYBE&&!due.includes(item));
-  const list=(name,items)=>`<h2>${name}</h2>${items.map(({p,c})=>`<button class="daily single" data-n="${c.id}">${icon(laneIcon(c.lane))}<span>${esc(c.title)}<small>${esc(p.name)}</small></span><time>${c.due?when(c.due):''}</time></button>`).join('')||'<p class="empty">Nothing here today.</p>'}`;
-  el.innerHTML=`<div class="reading diary"><p>${date(iso(),true)}</p>${checkups.length?'<h2>Check-ins this week</h2>'+agendaHTML(checkups):''}${list('Due today or earlier',due)}${later.length?list('In progress',later):''}${list('Maybe?',waiting)}</div>`;
-  bindAgenda(el,checkups);
-  $$('.daily').forEach(b=>b.onclick=()=>{
-    const {p,c}=active.find(({c})=>c.id===+b.dataset.n);
-    viewCard(c,p);
-  });
 }
 const pins=$('#pins');
 const allCards=(projects=db.projects)=>projects.flatMap(p=>p.cards.map(c=>({p,c})));

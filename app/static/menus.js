@@ -66,35 +66,122 @@ function drawKeys(){
   ];
   pageForm('Keyboard shortcuts',keys.map(([key,description])=>`<div class="between"><span>${description}</span><kbd>${key}</kbd></div>`).join(''));
 }
+// Create the searchable text lazily, once per opening. Local search can
+// include the open project even when it's been marked complete.
+function searchRecords(projects,includeGlobal){
+  const records=[];
+  function record(group,kind,item,p,run,detail,extra=''){
+    const title=item.title||date(item.date,true);
+    const day=item.date||item.active;
+    const updated=item.modified||Date.parse(day+'T00:00:00')||0;
+    const hint=p?.name||'Global';
+    const text=[title,hint,detail,extra].join(' ').toLowerCase();
+    records.push({group,kind,title,hint,detail,run,updated,text,item,day});
+  }
+  function checks(owner){
+    for(const entry of owner.checks){
+      record('Check-ins','Check-ins',entry,owner,()=>Checkins.open(owner,entry),Checkins.summary(entry));
+    }
+  }
+  const pinned=new Set(db.pins);
+  for(const p of projects){
+    for(const c of p.cards){
+      const extra=['#'+c.id,c.label,c.golden?'golden ticket':'',...c.steps.map(step=>step.text)].join(' ');
+      record('Cards',pinned.has(c.id)?'pin':'Board',c,p,()=>viewCard(c,p),laneName(c.lane,p),[extra,c.body].join(' '));
+    }
+    for(const {item,kind,open} of library(p)){
+      record(kind,kind==='Emails'?'mail':'Docs',item,p,open,item.sender||'',item.body);
+    }
+    checks(p);
+  }
+  if(includeGlobal)checks(db);
+  return records;
+}
+
+function resultDetail(result,terms,local){
+  const {item,group,hint,detail}=result;
+  if(!item)return '';
+  const matches=text=>text&&terms.length&&terms.some(term=>text.toLowerCase().includes(term));
+  const parts=[];
+  if(group==='Cards'){
+    const step=terms.length&&item.steps.find(s=>terms.every(t=>s.text.toLowerCase().includes(t)))||
+      item.steps.find(s=>matches(s.text));
+    parts.push('#'+item.id);
+    if(step)parts.push('Step “'+snippet(step.text,terms)+'”');
+    else if(matches(item.label))parts.push(item.label);
+    else if(matches(item.body))parts.push(snippet(item.body,terms));
+    else if(local||matches(detail))parts.push(detail);
+  }else if(group==='Emails'){
+    if(detail)parts.push(detail.replace(/\s*<[^>]+>$/, '')||detail);
+    if(matches(item.body))parts.push(snippet(item.body,terms));
+  }else if(matches(item.body||detail))parts.push(snippet(item.body||detail,terms));
+  if(!local)parts.push(hint);
+  return parts.join(' · ');
+}
+
+function snippet(text,terms){
+  const lower=text.toLowerCase();
+  const match=terms.find(t=>lower.includes(t));
+  const start=Math.max(0,lower.indexOf(match)-20);
+  return (start?'…':'')+text.slice(start,start+100).trim();
+}
+
 function toggleJump(event){
   QuickEdit.close();
-  if(!jump.hidden){closeJump(true);return}
+  const trigger=event?.currentTarget||$('#launcher');
+  if(!jump.hidden){
+    if(trigger.getAttribute('aria-expanded')==='true')return closeJump(true);
+    jumpOrigin=trigger;
+    $(trigger.id==='search'?'#here':'#everywhere',jump).click();
+    return;
+  }
   if(editHills)return toast('Save or cancel your hill update first.');
   closeMenu();
   jumpOrigin=event?.currentTarget||(document.activeElement===document.body?$('#launcher'):document.activeElement);
   jump.hidden=false;
-  $$('#launcher,#search').forEach(b=>b.setAttribute('aria-expanded','true'));
+  let local=trigger.id==='search';
   jump.innerHTML=`<div class="jumpSearch">${icon('search',21)}
     <input role="combobox" aria-expanded="true" aria-autocomplete="list" autocomplete="off" aria-label="Find a project, card or action" placeholder="Search or jump to…" aria-controls="choices">
     <button id="escape" aria-label="Close quick menu"><kbd>Esc</kbd></button></div>
+    ${page<4?`<div class="searchScope" role="group" aria-label="Search scope" hidden>
+      <button id="everywhere">Everywhere</button>
+      <button id="here">${icon('projects',15)}<span>${esc(project.name)}</span></button>
+    </div>`:''}
     <div id="choices" role="listbox" aria-label="Destinations and actions"></div>
     <div class="jumpHint">
-      ${page<4?`<button id="jumpEdit">${icon('pencil',16)}Edit project</button>
-       <button id="jumpSettings">${icon('settings',16)}Board settings</button>`:
-       `<button id="jumpNew">${icon('plus',17)}New project</button>`}
+      ${page<4&&!$('#settings')?`<button id="jumpSettings">${icon('settings',16)}Board settings</button>`:''}
+      ${page!==6?`<button id="jumpNew">${icon('plus',17)}New project</button>`:''}
       <button id="jumpKeys">${icon('keyboard',18)}<span>Shortcuts</span></button>
     </div>`;
   const input=$('.jumpSearch input');
   const list=$('#choices');
   const updateScroll=()=>list.classList.toggle('hasMore',list.scrollTop+list.clientHeight<list.scrollHeight-2);
   list.onscroll=updateScroll;
-  let results=[],selected=0;
+  let results=[],selected=0,localRecords,globalRecords;
+  function setScope(here){
+    local=here;
+    paint();
+    input.focus({preventScroll:true});
+  }
+  if(page<4){
+    $('#here').onclick=()=>setScope(true);
+    $('#everywhere').onclick=()=>setScope(false);
+  }
   function paint(){
     const items=[];
     const q=input.value.trim().toLowerCase();
-    const add=(group,title,kind,run,hint='',extra='',tool=null)=>items.push({group,title,kind,run,hint,extra,tool});
+    $('#launcher').setAttribute('aria-expanded',String(!local));
+    $('#search')?.setAttribute('aria-expanded',String(local));
     if(page<4){
-      for(const i of [1,0,2,3])add(project.name,pages[i],pages[i],()=>go(i),'',project.name,i);
+      $('.searchScope',jump).hidden=!local&&!q;
+      $('#here').setAttribute('aria-pressed',String(local));
+      $('#everywhere').setAttribute('aria-pressed',String(!local));
+      input.placeholder=local?'Search this project…':'Search or jump to…';
+    }
+    const add=(group,title,kind,run,hint='',extra='')=>{
+      if(!local)items.push({group,title,kind,run,hint,text:[title,hint,extra].join(' ').toLowerCase()});
+    };
+    if(page<4&&!local){
       add('Quick actions','New card','plus',()=>cardForm(),'C','add card');
       add('Quick actions','New document','Docs',()=>docForm(),'','write document');
       add('Quick actions','Add scope','Hill chart',()=>{
@@ -103,79 +190,71 @@ function toggleJump(event){
       const check=Checkins.projectAction();
       add('Quick actions',check.title,'Check-ins',check.run,check.hint);
     }
-    add('Workspace','All projects','home',()=>go(6),'Shift H');
-    add('Workspace','My day','sun',()=>go(5));
-    add('Workspace','Global check-ins','Check-ins',()=>go(4));
-    if(db.projects.some(isComplete))add('Workspace','Completed projects','done',()=>go(7));
-    if(page<4||q)add('Workspace','New project','plus',()=>projectForm(true));
+    const projects=local?[project]:Home.ordered(page===7);
+    for(const p of projects){
+      if(!q&&page<4&&p===project)continue;
+      add('Projects',p.name,p.starred?'star':'projects',()=>go(1,p),p.status||'',p.description||'');
+    }
+    if(q)add('Workspace','All projects','home',()=>go(6),'Shift H');
+    if(page!==5)add('Workspace','My day','sun',()=>go(5));
+    if(page!==4||view)add('Workspace','Global check-ins','Check-ins',()=>go(4));
+    if(page!==7&&db.projects.some(isComplete))add('Workspace','Completed projects','done',()=>go(7));
     if(q){
+      add('Actions','New project','plus',()=>projectForm(true));
       if(page<4){
         add('Actions','Edit project','pencil',()=>projectForm(false),project.name);
         add('Actions','Board settings','settings',boardSettings,project.name);
       }
       add('Actions','Keyboard shortcuts','help',showKeys,'?');
     }
-    const pinned=new Set();
-    for(const {p,c} of visiblePins()){
-      pinned.add(c.id);
-      add('Pinned',c.title,'pin',()=>viewCard(c,p),p.name,['#'+c.id,c.body,c.label,c.golden?'golden ticket':''].join(' '));
+    if(!q&&pins.classList.contains('shut')){
+      for(const {p,c} of visiblePins())add('Pinned',c.title,'pin',()=>viewCard(c,p),p.name);
     }
-    const projects=Home.ordered(page===7);
-    for(const p of projects){
-      if(!q&&page<4&&p===project)continue;
-      add('Projects',p.name,p.starred?'star':'projects',()=>go(1,p),p.status||'',p.description||'');
-    }
-    if(q){
-      for(const p of projects){
-        for(const c of p.cards)if(!pinned.has(c.id))add('Cards',c.title,'Board',()=>viewCard(c,p),p.name,[c.body,'#'+c.id,c.label,c.golden?'golden ticket':''].join(' '));
-        for(const {item,kind,open} of library(p))add('Docs & files',item.title,kind==='Emails'?'mail':'Docs',()=>open(),p.name,[item.body,item.sender].join(' '));
-        for(const c of p.checks)add('Check-ins',c.title||date(c.date,true),'Check-ins',()=>checkForm(c,p),p.name,Checkins.summary(c));
-      }
-      for(const c of db.checks){
-        add('Global check-ins',c.title||date(c.date,true),'Check-ins',()=>Checkins.open(db,c),'Global',Checkins.summary(c));
-      }
-    }
-    const terms=q.split(/\s+/);
+    if(local)localRecords??=searchRecords([project],false);
+    else if(q)globalRecords??=searchRecords(projects,true);
+    const terms=q?q.split(/\s+/):[];
     function rank(item){
       const title=item.title.toLowerCase();
+      if(item.group==='Cards'&&q==='#'+item.item.id)return -1;
       if(title===q)return 0;
       if(title.startsWith(q))return 1;
       if(title.includes(q))return 2;
       if(terms.every(word=>title.includes(word)))return 3;
       return 4;
     }
-    results=items.filter(v=>{
-      const content=[v.title,v.hint,v.extra].join(' ').toLowerCase();
-      return terms.every(word=>content.includes(word));
-    });
+    const candidates=local?localRecords:q?items.concat(globalRecords):items;
+    results=candidates.filter(v=>terms.every(word=>v.text.includes(word)));
     if(q){
-      results.sort((a,b)=>rank(a)-rank(b));
+      results.sort((a,b)=>rank(a)-rank(b)||(b.updated||0)-(a.updated||0));
       const groups=new Map();
       for(const result of results.slice(0,60)){
         if(!groups.has(result.group))groups.set(result.group,[]);
         groups.get(result.group).push(result);
       }
       results=[...groups.values()].flat();
-    }else results=results.slice(0,60);
-    const tools=!q&&page<4;
-    selected=tools?Math.max(0,results.findIndex(v=>v.tool===page)):0;
-    const option=(v,i)=>{
-      const active=v.tool===page&&!view;
-      const symbol=v.tool===null?icon(v.kind):toolIcon(v.tool,21);
-      const hint=v.group==='Projects'&&states.includes(v.hint)?compactStatus(v.hint):
-        ['C','Shift H','?'].includes(v.hint)?`<kbd>${v.hint}</kbd>`:esc(v.hint);
-      return `<button role="option" tabindex="-1" class="${v.kind==='star'?'favorite':''}" aria-selected="${i===selected}" id="choice${i}" ${active?'aria-current="page"':''}>
-        ${symbol}<span>${esc(v.title)}</span>${hint?`<small>${hint}</small>`:''}</button>`;
-    };
-    const heading=group=>`<div class="groupLabel" role="presentation">${esc(group)}</div>`;
-    let html=tools?heading(project.name)+'<div class="jumpTools" role="presentation">'+results.slice(0,4).map(option).join('')+'</div>':'';
-    const start=tools?4:0;
-    for(let i=start;i<results.length;i++){
-      const v=results[i];
-      if(i===start||results[i-1].group!==v.group)html+=heading(v.group);
-      html+=option(v,i);
+    }else if(local){
+      results.sort((a,b)=>b.updated-a.updated);
+      results=results.slice(0,10);
     }
-    list.innerHTML=html||'<p class="empty">No matches found.</p>';
+    selected=0;
+    $('.jumpHint',jump).hidden=!!q||local;
+    let html='';
+    for(const [i,v] of results.entries()){
+      if(!i||((q||!local)&&results[i-1].group!==v.group)){
+        const label=local&&!q?'Recently updated':!q&&v.group==='Quick actions'?'In '+project.name:
+          !q&&page<4&&v.group==='Projects'?'Switch project':v.group;
+        html+=`<div class="groupLabel" role="presentation">${esc(label)}</div>`;
+      }
+      const detail=resultDetail(v,terms,local);
+      const hint=v.item?(v.day?when(v.day):''):
+        v.group==='Projects'&&states.includes(v.hint)?compactStatus(v.hint):
+        ['C','Shift H','?'].includes(v.hint)?`<kbd>${v.hint}</kbd>`:esc(v.hint);
+      html+=`<button role="option" tabindex="-1" class="${v.kind==='star'?'favorite':''}" aria-selected="${i===selected}" id="choice${i}">
+        ${icon(v.kind)}<span class="resultText">${esc(v.title)}${detail?`<span class="resultDetail">${esc(detail)}</span>`:''}</span>
+        ${hint?`<small>${hint}</small>`:''}</button>`;
+    }
+    const empty=local&&!q?'No recent items in this project.':'No matches found.';
+    list.innerHTML=html||'<p class="empty">'+empty+'</p>';
     $$('#choices button').forEach((b,i)=>{
       b.onclick=()=>choose(i);
       b.onpointermove=e=>{if(e.pointerType==='mouse')highlight(i,false)};
@@ -205,20 +284,13 @@ function toggleJump(event){
   input.onkeydown=e=>{
     if(e.isComposing)return;
     if(e.key==='Enter'){e.preventDefault();choose(selected);return}
-    const tools=!!$('.jumpTools',jump);
-    if(tools&&selected<4&&['ArrowLeft','ArrowRight'].includes(e.key)){
-      e.preventDefault();
-      highlight((selected+(e.key==='ArrowRight'?1:3))%4);
-    }
     if(['ArrowDown','ArrowUp'].includes(e.key)&&results.length){
       e.preventDefault();
-      let next=(selected+(e.key==='ArrowDown'?1:-1)+results.length)%results.length;
-      if(tools&&selected<4)next=e.key==='ArrowDown'?4:results.length-1;
-      highlight(next);
+      highlight((selected+(e.key==='ArrowDown'?1:-1)+results.length)%results.length);
     }
   };
   $('#escape').onclick=()=>closeJump(true);
-  for(const [id,run] of [['jumpEdit',()=>projectForm(false)],['jumpSettings',boardSettings],
+  for(const [id,run] of [['jumpSettings',boardSettings],
     ['jumpNew',()=>projectForm(true)],['jumpKeys',showKeys]]){
     const button=$('#'+id,jump);
     if(button)button.onclick=()=>{closeJump();run()};

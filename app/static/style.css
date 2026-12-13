@@ -226,9 +226,50 @@ input[type=checkbox]{width:17px;height:17px}
 .single+.single{border-top:1px solid var(--line);border-radius:0}
 .single time{margin-left:auto;white-space:nowrap;flex-shrink:0;color:var(--muted)}
 .single small,.single time{margin-top:4px;font-size:13px;font-weight:470}
-.diary h2{margin:26px 0 12px}
-.diary p{text-align:center;color:var(--muted)}
-.diary .empty{text-align:left}
+/* A working list across projects. The title still opens the full card. */
+.diary .dayHeader{gap:10px;flex-wrap:wrap}
+.dayHeader time{font-weight:550;font-size:15px}
+.dayHeader label{display:flex;align-items:center;gap:8px;color:var(--muted);padding:0 12px;border:1px solid var(--edge);border-radius:20px}
+.dayHeader label:focus-within{border-color:var(--green);box-shadow:0 0 0 3px var(--mint)}
+.dayHeader input[type=search]{border:0;background:none;color:var(--ink);font-size:14px;padding:8px 0;outline:none}
+.dayGroup{margin:26px 0}
+.dayGroup h2{display:flex;align-items:center;gap:9px;font-size:21px;margin:0 0 6px}
+.dayGroup h2 span{font-size:14px;font-weight:510;color:var(--muted)}
+.dayRow{display:flex;align-items:center;width:100%;text-align:left;gap:9px;padding-inline:5px;border-radius:10px}
+.dayRow+.dayRow{border-top:1px solid var(--line);border-radius:0}
+.dayRow:hover{background:var(--faint)}
+.daily,.dayCheck{flex:1;min-width:0;justify-content:start;text-align:left;font-size:15px;font-weight:590;overflow-wrap:anywhere;gap:12px;padding-block:12px}
+.dayRow small{font-size:13px;margin:2px 0 0;line-height:1.35}
+.dayText,.dayCheck>span{min-width:0;flex:1}
+.dayText svg{display:inline;vertical-align:-4px;margin-right:6px;color:var(--sun)}
+.dayRow time,.dayRow .stepCount{flex:none;color:var(--muted);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:5px}
+.dayRow .late{color:var(--alert);font-weight:615}
+.dayFinish{width:34px;height:40px;position:relative;flex:none;color:transparent}
+.dayFinish:before{content:'';position:absolute;inset:10px 7px;border:1.7px solid color-mix(in srgb,var(--muted) 70%,var(--surface));border-radius:50%;transition:background .16s,border-color .16s}
+.dayFinish svg{position:relative;stroke-width:3}
+.dayFinish:is(:hover,:focus-visible):before{background:var(--mint);border-color:var(--green)}
+.dayFinish:is(:hover,:focus-visible){color:var(--green)}
+.dayFinish:active:before{background:var(--deep)}
+.dayFinish:active{color:var(--surface)}
+.showKeys .dayRow:not(:focus-within,:hover) .dayFinish::after{display:none}
+.dayCheck{padding-inline:11px}
+.dayCheck>svg:last-child{color:var(--muted)}
+.dayDone{margin:18px 0;color:var(--muted)}
+.dayDone summary{display:flex;align-items:center;gap:7px;padding:7px 10px;width:fit-content;font-size:14px;color:var(--green);border-radius:18px;background:var(--mint)}
+.dayDone summary::-webkit-details-marker{display:none}
+.dayDone[open] summary svg:last-child{rotate:180deg}
+.dayDone .dayRow>svg{color:var(--green);margin:0 7px}
+.dayDone .dayText{text-decoration:line-through}
+.dayDone .dayText small{display:block}
+#toast button{pointer-events:auto;color:inherit;margin-left:12px;font-size:14px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:600px){
+  .dayHeader label{width:100%}
+  .dayRow{padding-inline:0;gap:4px}
+  .dayCheck{padding-inline:6px;gap:10px}
+  .daily{gap:7px}
+  .dayRow time{font-size:12px}
+  .dayRow .stepCount{font-size:12px}
+}
 .single svg{color:var(--green)}
 
 @media(min-width:781px) and (max-height:830px){
@@ -438,17 +479,12 @@ kbd{font:550 12px/1 Inter,sans-serif;letter-spacing:0;border:1px solid #ddded5;c
   font-size:15px;font-weight:555;min-height:40px;transition:background .1s,color .1s
 }
 #choices span,#choices small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-#choices small{margin:0 0 0 auto;max-width:44%;font-size:13px}
+#choices small{margin:0 0 0 auto;flex:none;max-width:40%;font-size:13px}
 #choices kbd{display:inline-block;font-size:11px;text-align:center;padding:3px 6px;margin:1px}
 #choices svg{color:var(--muted)}
 #choices [aria-selected=true]{background:var(--mint);color:var(--deep)}
 #choices [aria-selected=true]>svg{color:var(--green)}
 #choices .empty{text-align:center;padding:22px}
-.jumpTools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:3px 1px 11px}
-#choices .jumpTools button{font-size:13px;padding:12px 2px 9px;min-width:0;flex-direction:column;align-items:center;gap:6px;border-radius:12px}
-#choices .jumpTools [aria-current]{font-weight:750}
-#choices .jumpTools [aria-current]:not([aria-selected=true]){background:var(--faint)}
-#choices .jumpTools svg{width:26px;height:26px}
 .jumpHint{padding:7px 0 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:2px;color:var(--muted)}
 .jumpHint button{padding:9px 10px;font-size:13px;gap:6px;font-weight:550}
 .jumpHint button:hover{background:var(--faint)}
@@ -456,8 +492,6 @@ kbd{font:550 12px/1 Inter,sans-serif;letter-spacing:0;border:1px solid #ddded5;c
 @media(max-width:500px){
   #jump{top:55px;max-height:calc(100dvh - 65px);padding-inline:7px}
   .jumpHint button{padding:10px 7px;font-size:12px;gap:4px}
-  .jumpTools{gap:2px}
-  #choices .jumpTools button{font-size:12px}
   #jumpKeys span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   #jumpKeys{width:38px;justify-content:center}
 }
@@ -833,7 +867,7 @@ button[data-key]{position:relative}
 }
 
 @media(prefers-reduced-motion:no-preference){
-  .jumpTools [aria-selected=true] svg,#popup button:hover svg:first-child{animation:nod .32s ease-out}
+  #popup button:hover svg:first-child{animation:nod .32s ease-out}
   .swatches input:checked::after{animation:tick .2s ease-out}
   #addScope svg,#addColumn svg,.editLane svg,#editProject svg{transition:rotate .2s,scale .2s}
   #addScope[aria-expanded=true] svg{rotate:45deg}
@@ -842,3 +876,14 @@ button[data-key]{position:relative}
   @keyframes nod{35%{rotate:-9deg;scale:1.13}70%{rotate:4deg}}
   @keyframes tick{from{opacity:0;scale:.35}70%{scale:1.15}}
 }
+
+/* Search only offers a scope switch when there's a query or a local search. */
+.searchScope{display:flex;align-items:center;gap:4px;padding:8px 6px;border-bottom:1px solid var(--line)}
+.searchScope button{padding:6px 10px;font-size:13px;font-weight:555;white-space:nowrap;min-width:0;gap:5px;color:var(--muted)}
+.searchScope button:first-child{flex:none}
+.searchScope button span{overflow:hidden;text-overflow:ellipsis}
+.searchScope [aria-pressed=true]{background:var(--mint);color:var(--deep)}
+.searchScope button:hover{color:var(--green)}
+#choices .resultText{display:block;min-width:0}
+#choices .resultDetail{display:block;margin-top:2px;color:var(--muted);font-size:13px;font-weight:445}
+#choices button[aria-selected=true] .resultDetail{color:var(--deep)}

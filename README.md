@@ -18,12 +18,14 @@ On macOS or Linux, use `python3.13 Daymark.pyz`. Daymark opens your browser auto
 
 - Star projects to put them first. Click anywhere on a project tile to open its overview, or use the board and docs icons to go straight there.
 - Use the filter button on a board to narrow down cards by text, label or hill chart scope. Close the popup to keep the results, or clear the filters to see every card.
-- Click **Daymark** or press **J** to search and jump. Inside a project, use **←/→** to switch between the four project tools, **↑/↓** to select an action and **Enter** to open it. Hold **Shift** to see shortcuts.
+- Press **J** to switch projects, run an action or search across projects. Use **↑/↓** and **Enter** to choose a result. The magnifier searches just the open project. Switch to **Everywhere** to widen the search without retyping.
+- With a project tab focused, use **←/→** and **Enter** to change views. Hold **Shift** to see shortcuts.
+- **My day** puts overdue cards and check-ins first. Filter by task or project, click a card’s circle to finish it, and use **Undo** to put it back in its original column.
 - Click **+** beside the hill chart to add a scope. Choose a color, then drag the dot on the small hill or use the arrow keys. The pencil beside the chart starts a draft for multiple changes and a note. **Save update** saves them together.
 - Use the board’s column button to add a column, or its pencil to rename or recolor it. **Esc** dismisses the popup without changing the board.
 - **Coming up** shows due cards and check-ins for the next seven days, including overdue items. On a project, expand the row above the hill chart to see its schedule.
 - Click a card’s ticket or press **G** to move it to the gold group at the top of its column. Use **P** to pin it separately.
-- In a checklist, **Enter** adds the next step. Drag a grip or press **Alt+↑/↓** to change the order.
+- Paste several lines into a checklist step to turn them into separate steps. Bullets and numbering are stripped, and checked boxes such as `[x]` stay checked. **Enter** adds a step. Drag a grip or press **Alt+↑/↓** to reorder.
 - In rich text, type **@** for a project or **#** for a card. Select a match with the arrow keys and **Enter**.
 - Open **Global check-ins** from All projects, or **Check-ins** within a project. The gear edits questions and frequency. The global default is weekdays. Project check-ins start on demand. Reminders appear inside Daymark.
 - Use the sun or moon in the header to change the theme. PDFs use your browser’s built-in viewer.

@@ -593,14 +593,21 @@ def verify_popovers(browser, url):
     page.set_viewport_size({'width':1150,'height':750})
 
     page.keyboard.press('j')
-    expect(loc('.jumpTools button')).to_have_count(4)
-    expect(loc('.jumpTools [aria-current]')).to_have_text('Overview')
+    expect(loc('#choices .jumpTools')).to_have_count(0)
+    for label in ('Overview', 'Board', 'Check-ins', 'Docs'):
+        expect(loc('#jump').get_by_text(label,exact=True)).to_have_count(0)
+    expect(loc('#choices [aria-selected=true]')).to_contain_text('New card')
+    page.keyboard.press('Escape')
+    loc('nav [aria-current]').focus()
     page.keyboard.press('ArrowRight')
+    expect(loc('nav [data-go="0"]')).to_be_focused()
     page.keyboard.press('Enter')
     at('app/board')
+    expect(loc('nav [aria-current]')).to_be_focused()
     click('#launcher')
-    expect(loc('#jumpSettings')).to_be_visible()
-    click('#jumpSettings')
+    expect(loc('#jumpSettings')).to_have_count(0)
+    page.fill('.jumpSearch input','Board settings')
+    page.keyboard.press('Enter')
     at('app/settings')
     loc('input[name=days]').fill('15')
     click('#newColumn')
@@ -667,6 +674,129 @@ def verify_popovers(browser, url):
     assert not errors, errors
     page.close()
     print('Scope and column popups, drafts and direct menu navigation passed:', url)
+
+
+def verify_workflows(browser, url):
+    """Find a specific message, capture a list, then work across projects."""
+    page = browser.new_page(viewport={'width': 1280, 'height': 800}, reduced_motion='reduce')
+    page.set_default_timeout(4500)
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    loc = page.locator
+    press = page.keyboard.press
+
+    def click(selector):
+        loc(selector).first.click()
+
+    def save(selector):
+        with page.expect_response(lambda r:r.request.method=='POST') as response:
+            click(selector)
+        assert response.value.ok
+
+    page.goto(url+'#site/overview')
+    expect(loc('#addScope')).to_be_visible()
+    assert page.evaluate("""() => commit(()=>{
+      db.mail[0].title=db.mail[1].title='Updated quote';
+      db.mail[0].sender='Morgan <morgan@example.org>';
+      db.mail[1].sender='Sofia <sofia@example.org>';
+      project.columns.push({id:4,name:'Proofing',color:'doing'});
+      Object.assign(project.cards[1],{due:iso(-2),lane:4,golden:true});
+      project.cards[2].due=iso(2);
+      project.schedules[0].cadence='daily';
+      db.schedules[0].cadence='manual';
+    })""")
+    page.reload()
+    click('#search')
+    expect(loc('#here')).to_have_attribute('aria-pressed','true')
+    search=loc('.jumpSearch input')
+    results=loc('#choices [role=option]')
+    search.fill('Updated quote')
+    expect(results).to_have_count(1)
+    expect(results).to_contain_text('Sofia')
+    click('#launcher')
+    expect(results).to_have_count(2)
+    click('#search')
+    expect(results).to_have_count(1)
+    click('#everywhere')
+    expect(search).to_have_value('Updated quote')
+    expect(results).to_have_count(2)
+    expect(loc('#choices')).to_contain_text('Morgan')
+    search.fill('morgan@example.org')
+    press('Enter')
+    expect(page).to_have_url(url+'#app/email/unlinked')
+    page.go_back()
+    expect(page).to_have_url(url+'#site/overview')
+
+    press('j')
+    expect(loc('#choices .groupLabel').first).to_have_text('In My project')
+    first_project=loc('#choices button:has-text("Operations")')
+    expect(first_project).to_be_in_viewport()
+    for tab in ('Overview','Board','Check-ins','Docs'):
+        search.fill(tab)
+        expect(loc('#choices').get_by_text(tab,exact=True)).to_have_count(0)
+    search.fill('#20')
+    press('Enter')
+    expect(page).to_have_url(url+'#site/card/20')
+    click('#editCard')
+    click('#step')
+    paste='• Send launch notes\r\n- [x] Confirm newsletter copy\n\n1. Review <pricing>\n☐ Call Sofia'
+    loc('#steps input[type=text]').last.evaluate("""(input,text)=>{
+        const clipboardData=new DataTransfer();
+        clipboardData.setData('text/plain',text);
+        input.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData}));
+    }""",paste)
+    expect(loc('#steps .step')).to_have_count(9)
+    expect(loc('#steps input[type=checkbox]').nth(6)).to_be_checked()
+    expect(loc('#steps input[type=text]').last).to_be_focused()
+    save('#pageSheet footer .primary')
+    page.reload()
+    expect(loc('#taskRows .step').nth(7)).to_have_text('Review <pricing>')
+    expect(loc('#taskRows input').nth(6)).to_be_checked()
+    click('#home')
+    press('j')
+    search.fill('newsletter copy')
+    expect(results).to_have_count(1)
+    expect(results).to_contain_text('Confirm newsletter copy')
+    press('Enter')
+    expect(page).to_have_url(url+'#site/card/20')
+    page.go_back()
+    click('#day')
+    expect(loc('.dayGroup h2').first).to_contain_text('Overdue')
+    expect(loc('.dayGroup h2').nth(1)).to_contain_text('Today')
+    expect(loc('.dayGroup h2').nth(2)).to_contain_text('Coming up')
+    expect(loc('.dayCheck')).to_have_count(1)
+    expect(loc('[data-card="24"]')).to_have_count(1)
+    expect(loc('[data-card="24"]')).to_contain_text('Proofing')
+    field=loc('.dayHeader input')
+    field.fill('review layout')
+    expect(loc('.daily')).to_have_count(1)
+    before=page.evaluate('findCard(24).c')
+    page.route('**/state', lambda r:r.fulfill(status=409,json='Retry this change'),times=1)
+    click('.dayFinish')
+    expect(loc('#toast')).to_have_text('Retry this change')
+    assert page.evaluate('findCard(24).c')==before
+    save('.dayFinish')
+    expect(loc('.dayDone')).to_contain_text('1 done today')
+    expect(field).to_have_value('review layout')
+    save('#toast button')
+    expect(loc('.dayFinish')).to_be_visible()
+    assert page.evaluate('findCard(24).c')==before
+    loc('.daily').press('d')
+    expect(loc('.dayDone')).to_be_visible()
+    click('.dayDone summary')
+    click('.dayDone .daily')
+    expect(page).to_have_url(url+'#site/card/24')
+    click('#close')
+    expect(field).to_have_value('review layout')
+    expect(loc('.dayDone .daily')).to_be_visible()
+    page.reload()
+    expect(loc('.dayDone .daily')).to_be_visible()
+    field.fill('')
+    page.set_viewport_size({'width':320,'height':650})
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    assert not errors,errors
+    page.close()
+    print('Project search, list paste, daily actions and undo passed:',url)
 
 
 def verify_home(browser, url):
@@ -1088,6 +1218,7 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel='chrome',headless=True)
         try:
+            run_checks(browser, verify_workflows)
             run_checks(browser, verify_popovers)
             run_checks(browser, verify_project_lifecycle)
             run_checks(browser, verify_graph_and_filters)
