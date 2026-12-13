@@ -1,0 +1,267 @@
+"""Exercise the actual packaged server with in-memory HTTP requests, without binding a port."""
+from contextlib import closing
+from io import BytesIO
+from pathlib import Path
+from types import SimpleNamespace
+import json
+import sqlite3
+import struct
+import sys
+import tempfile
+import unittest
+from zipimport import zipimporter
+
+archive = str(Path(__file__).resolve().parents[1] / 'Daymark.pyz')
+sys.path.insert(0, archive)
+loader = zipimporter(archive)
+app = dict(__loader__=loader, __name__='daymark')
+exec(loader.get_code('__main__'), app)
+
+
+def fixture_msg():
+    """Synthetic Unicode MSG, with a mini stream and a larger regular body stream."""
+    empty, end = 0xffffffff, 0xfffffffe
+    data = bytearray(13 * 512)
+    data[:8] = bytes.fromhex('d0cf11e0a1b11ae1')
+    struct.pack_into('<5H', data, 24, 62, 3, 0xfffe, 9, 6)
+    struct.pack_into('<9I', data, 44, 1, 1, 0, 4096, 2, 1, end, 0, 0)
+    struct.pack_into('<108I', data, 80, *[empty]*108)
+    struct.pack_into('<128I', data, 512, 0xfffffffd, end, end, end, *range(5, 12), end, *[empty]*116)
+    struct.pack_into('<128I', data, 3*512, end, end, *[empty]*126)
+
+    def entry(i, name, first, size, child=empty, right=empty):
+        start = 2*512 + i*128
+        encoded = (name+'\0').encode('utf-16-le')
+        data[start:start+len(encoded)] = encoded
+        struct.pack_into('<HBBIII', data, start+64, len(encoded), 2 if i else 5, 1, empty, right, child)
+        struct.pack_into('<IQ', data, start+116, first, size)
+
+    entry(0, 'Root Entry', 3, 128, child=1)
+    for i, (tag, text) in enumerate([('0037', 'Team review'), ('0C1A', 'André')]):
+        encoded = (text+'\0').encode('utf-16-le')
+        entry(i+1, '__substg1.0_'+tag+'001F', i, len(encoded), right=i+2)
+        start = 4*512 + 64*i
+        data[start:start+len(encoded)] = encoded
+    entry(3, '__substg1.0_1000001F', 4, 4096)
+    data[5*512:] = ('Next steps'+' '*2038).encode('utf-16-le')
+    return bytes(data)
+
+
+class Request:
+    def __init__(self, path, body, rev, origin):
+        headers = f'Host: 127.0.0.1:8123\r\nX-Daymark: local\r\nOrigin: {origin}\r\n'
+        method = 'POST' if body else 'GET'
+        wire = f'{method} /{path} HTTP/1.0\r\n{headers}Content-Length: {len(body)}\r\nIf-Match: {rev}\r\n\r\n'
+        self.input = BytesIO(wire.encode() + body)
+        self.output = bytearray()
+
+    def makefile(self, *args):
+        return self.input
+
+    def sendall(self, data):
+        self.output.extend(data)
+
+
+class DaymarkTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name)/'demo.sqlite3'
+        self.initialize = app['initialize']
+        self.initialize(self.path, False)
+        self.server = SimpleNamespace(host='127.0.0.1:8123', url='http://127.0.0.1:8123', db=self.path)
+
+    def request(self, path, body=b'', status=200, rev=0, origin=None):
+        req = Request(path, body, rev, origin or self.server.url)
+        app['Handler'](req, ('127.0.0.1', 123), self.server)
+        header, response = bytes(req.output).split(b'\r\n\r\n', 1)
+        self.assertEqual(int(header.split()[1]), status)
+        return json.loads(response) if b'application/json' in header else response
+
+    def test_assets(self):
+        for path in ['', 'style.css', 'app.js', 'mark.svg', 'cover.svg', 'trix.css', 'trix.js', 'Trix-LICENSE.txt', 'writing.js', 'hill.js', 'inter.woff2']:
+            self.assertTrue(self.request(path))
+        self.request('demo.sqlite3', status=404)
+        self.request('state', status=403, origin='https://other.invalid')
+
+    def test_project_overview(self):
+        state = self.request('state')['data']
+        project = state['projects'][0]
+        self.assertEqual(len(project['hills']), 5)
+        ids = {scope['id'] for scope in project['hills']}
+        assigned = {card.get('scope') for card in project['cards'] if card.get('scope')}
+        self.assertEqual(assigned, ids)
+        before = project['history'][0]['hills'][0]['pos']
+        project['hills'][0]['pos'] = 99
+        project['status'] = 'At risk'
+        self.request('state', json.dumps(state).encode())
+        saved = self.request('state')['data']['projects'][0]
+        self.assertEqual(saved['status'], 'At risk')
+        self.assertEqual(saved['hills'][0]['pos'], 99)
+        self.assertEqual(saved['history'][0]['hills'][0]['pos'], before)
+
+    def test_idle_cards_move_to_not_now_on_restart(self):
+        from datetime import date, timedelta
+        state = self.request('state')['data']
+        p = state['projects'][0]
+        self.assertEqual(p['columns'], [])
+        self.assertEqual(p['archiveDays'], 30)
+        self.assertEqual(set(c['lane'] for c in p['cards']), {-1, 0, 3})
+        # Simulate the app having been closed for one month.
+        for c in p['cards']:
+            c['active'] = (date.today() - timedelta(days=30)).isoformat()
+        p['cards'][0]['active'] = (date.today() - timedelta(days=29)).isoformat()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('UPDATE workspace SET data=?', (json.dumps(state),))
+        self.initialize(self.path, False)
+        result = self.request('state')
+        cards = result['data']['projects'][0]['cards']
+        self.assertEqual(cards[0]['lane'], 0)
+        self.assertEqual(cards[1]['lane'], -1)
+        self.assertTrue(cards[1]['automatic'])
+        self.assertEqual(cards[1]['stamps'][-1]['event'], 'Auto-archived')
+        self.assertNotIn('by', cards[1]['stamps'][-1])
+        self.assertEqual(cards[-1]['lane'], 3)
+        self.initialize(self.path, False)
+        self.assertEqual(self.request('state'), result)
+
+    def test_legacy_columns_and_archive_override(self):
+        state = self.request('state')['data']
+        p = state['projects'][0]
+        del p['columns']
+        p['archiveDays'] = 0
+        for n in (1, 2):
+            p['cards'][n].update(lane=n, active='2020-01-01')
+        saved = self.request('state', json.dumps(state).encode())['data']['projects'][0]
+        self.assertEqual([col['id'] for col in saved['columns']], [1, 2])
+        self.assertEqual(saved['cards'][1]['lane'], 1)
+        p['archiveDays'] = 10
+        result = self.request('state', json.dumps(state).encode(), rev=1)['data']
+        self.assertEqual(result['projects'][0]['cards'][1]['lane'], -1)
+
+    def test_uploaded_documents_survive_restart(self):
+        raw = b'%PDF-1.6\n\xff\0binary\n%%EOF'
+        result = self.request('upload/site/R%C3%A9sum%C3%A9%20%231.pdf', raw)
+        entry = result['data']['projects'][0]['files'][0]
+        self.assertEqual(entry['title'], 'Résumé #1.pdf')
+        self.assertEqual(entry['size'], len(raw))
+        self.assertFalse(result['data']['projects'][1]['files'])
+        self.assertNotIn('binary', json.dumps(result))
+        self.initialize(self.path, True)
+        url = 'download/' + entry['id']
+        self.assertEqual(self.request(url), raw)
+        self.request('upload/site/old.txt', b'bad', status=409)
+        self.request('upload/unknown/no.txt', b'bad', status=400, rev=1)
+        result['data']['projects'][0]['files'].clear()
+        self.request('state', json.dumps(result['data']).encode(), rev=1)
+        self.request(url, status=404)
+
+    def test_project_incoming_mail(self):
+        raw = fixture_msg()
+        msg = self.request('import/msg/site', raw)['data']['mail'][0]
+        self.assertEqual(msg['projects'], ['site'])
+        self.assertNotIn('filed', msg)
+        self.assertEqual(self.request('original/'+msg['id']), raw)
+        self.request('import/msg/absent', raw, status=404, rev=1)
+
+    def test_persistence(self):
+        state = self.request('state')['data']
+        self.assertEqual(len(state['projects']), 3)
+        state['projects'][1]['name'] = 'New work'
+        payload = json.dumps(state).encode()
+        self.assertEqual(self.request('state', payload)['rev'], 1)
+        self.request('state', payload, status=409)
+        self.initialize(self.path, True)
+        self.assertEqual(self.request('state')['data'], state)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+
+    def test_msg(self):
+        raw = fixture_msg()
+        msg = self.request('import/msg/app', raw)['data']['mail'][0]
+        self.assertEqual((msg['title'], msg['sender'], msg['body']), ('Team review', 'André', 'Next steps'))
+        self.assertEqual(self.request('original/'+msg['id']), raw)
+
+    def test_eml(self):
+        raw = (b'Subject: Project notes\r\nFrom: Alex <alex@example.org>\r\n'
+               b'Content-Type: text/html; charset=utf-8\r\n\r\n'
+               b'<head><style>body{}</style></head><p>Discuss &amp; approve</p><script>hidden</script>')
+        state = self.request('import/eml/site', raw)['data']
+        mail = state['mail'].pop(0)
+        self.assertEqual(mail['body'], 'Discuss & approve')
+        self.assertEqual(self.request('original/'+mail['id']), raw)
+        self.request('state', json.dumps(state).encode(), rev=1)
+        self.request('original/'+mail['id'], status=404)
+
+    def test_invalid_files(self):
+        for ext in ['eml', 'msg']:
+            self.request('import/'+ext+'/site', b'not valid', status=400)
+        self.assertEqual(self.request('state')['rev'], 0)
+
+    def test_pins_rich_fields_and_backup(self):
+        state = self.request('state')['data']
+        self.assertNotIn('name', state)
+        state['pins'] = [20, 19, 20]
+        p = state['projects'][0]
+        for field in ('cards', 'checks', 'docs', 'history'):
+            p[field][0]['rich'] = {'body': '<div><strong>hello</strong></div>'}
+        state = self.request('state', json.dumps(state).encode())['data']
+        self.assertEqual(state['pins'], [20, 19])
+        dest = self.path.with_name('copy.sqlite3')
+        app['backup'](self.path.resolve(), dest)
+        with self.assertRaises(FileExistsError):
+            app['backup'](self.path.resolve(), dest)
+        self.server.db = dest
+        self.assertEqual(self.request('state')['data'], state)
+        state['projects'][0]['cards'] = [c for c in state['projects'][0]['cards'] if c['id'] != 19]
+        saved = self.request('state',json.dumps(state).encode(),rev=1)
+        self.assertEqual(saved['data']['pins'],[20])
+
+    def test_recover_unassigned_mail(self):
+        state = self.request('state')['data']
+        for mail in state['mail']:
+            mail.pop('projects', None)
+            mail['filed'] = False
+        state.pop('pins')
+        state['name'] = 'Legacy'
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('UPDATE workspace SET data=?', (json.dumps(state),))
+        self.initialize(self.path, False)
+        result = self.request('state')['data']
+        self.assertEqual(len(result['projects']),4)
+        self.assertEqual(result['mail'][0]['projects'], ['recovered-mail'])
+        self.assertEqual(result['mail'][-1]['projects'], ['site'])
+        self.initialize(self.path, False)
+        self.assertEqual(self.request('state')['data'], result)
+
+    def test_invalid_state_does_not_replace_data(self):
+        before = self.request('state')
+        self.request('state', b'{',status=400)
+        self.request('state', b'{"projects":[],"mail":[]}',status=400)
+        data = self.request('state')['data']
+        data['projects'][0]['cards'][0]['active']='bad date'
+        self.request('state', json.dumps(data).encode(), status=400)
+        self.request('import/msg',fixture_msg(),status=404)
+        self.assertEqual(self.request('state'),before)
+
+    def test_editor_is_in_both_builds(self):
+        import base64
+        html = (Path(archive).parent/'Daymark-preview.html').read_text(encoding='utf-8')
+        js = self.request('trix.js')
+        self.assertIn(b'Trix 2.1.21', js)
+        self.assertIn(base64.b64encode(js).decode(), html)
+        self.assertIn(self.request('trix.css').decode(), html)
+        self.assertIn('<trix-editor', self.request('writing.js').decode())
+        self.assertNotIn('contenteditable="true"', self.request('writing.js').decode())
+        self.assertNotIn('Inbox', self.request('app.js').decode())
+
+    def test_new_blank(self):
+        self.server.db = self.path.with_name('work.sqlite3')
+        self.initialize(self.server.db, True)
+        data = self.request('state')['data']
+        self.assertEqual(data['mail'], [])
+        self.assertEqual(data['projects'][0]['cards'], [])
+
+
+if __name__ == '__main__':
+    unittest.main()
