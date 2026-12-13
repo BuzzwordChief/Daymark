@@ -14,7 +14,7 @@ const Writing=(()=>{
   function clean(html){
     if(!html)return '';
     const template=document.createElement('template');
-    template.innerHTML=String(html);
+    template.innerHTML=String(html).replaceAll('\uFFFC','');
     function walk(node,depth){
       if(node.nodeType===3)return htmlText(node.nodeValue);
       if(node.nodeType!==1||depth>60)return '';
@@ -29,7 +29,8 @@ const Writing=(()=>{
       if(tag==='br')return '<br>';
       if(tag==='b')tag='strong';
       if(tag==='i')tag='em';
-      if(tag==='strike'||tag==='del')tag='s';
+      // Older Daymark builds stored <s>. Trix imports strikethrough as <del>.
+      if(tag==='strike'||tag==='s')tag='del';
       return '<'+tag+'>'+inner+'</'+tag+'>';
     }
     return Array.from(template.content.childNodes,n=>walk(n,0)).join('');
@@ -56,12 +57,19 @@ const Writing=(()=>{
       // A shortcut can submit in the frame before Trix updates its hidden input.
       editor.editorController?.render();
       const text=editor.editor.getDocument().toString();
-      values[key]=(text||'').trim();
+      values[key]=text.replaceAll('\uFFFC','').trim();
       rich[key]=values[key]?clean(hidden.value):'';
     }
     if(Object.keys(rich).length)values.rich=rich;
     return values;
   }
+  // Trix imports HTML images separately from pasted files. Clean the inert
+  // fragment before Trix can materialize attachments or request their URLs.
+  document.addEventListener('trix-before-paste',({paste})=>{
+    if(paste.type==='text/html')paste.html=clean(paste.html);
+    if(paste.type==='text/plain')paste.string=paste.string.replaceAll('\uFFFC','');
+  });
   document.addEventListener('trix-file-accept',e=>e.preventDefault());
+  document.addEventListener('trix-attachment-add',e=>e.attachment.remove());
   return {html,field,read,clean};
 })();

@@ -47,6 +47,6 @@ def maintain(data, today=None):
             card.setdefault('active', stamp)
             if days and card['lane'] not in (NOT_NOW, DONE):
                 if (today - date.fromisoformat(card['active'])).days >= days:
-                    card.update(lane=NOT_NOW, archived=stamp, automatic=True)
+                    card.update(lane=NOT_NOW, archived=stamp, active=stamp, automatic=True)
                     card.setdefault('stamps', []).append(dict(event='Auto-archived', date=stamp))
     return data

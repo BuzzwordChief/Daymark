@@ -1,7 +1,9 @@
 'use strict';
 // Each history entry describes one screen. Store IDs and layout here, never
 // closures, message bodies, editor HTML or file bytes. Re-read records on Back.
-const slugs=['board','overview','check-ins','docs','','my-day','projects'];
+// Preserve page numbers in existing browser histories.
+const slugs={0:'board',1:'overview',2:'check-ins',3:'docs',5:'my-day',6:'projects'};
+const pages={0:'Board',1:'Overview',2:'Check-ins',3:'Docs',5:'My day',6:'All projects'};
 let afterReturn='',view=null, docsTab='All', entryNumber=0, restoring=false, chartNote=null;
 const chartViews=new Set(['chart-update','edit-scope','new-scope']);
 const tabNames=['All','Documents','Emails','Files'];
@@ -45,8 +47,9 @@ function canLeave(nextKind){
   return true;
 }
 function chartChanged(){
-  return JSON.stringify(project.hills)!==JSON.stringify(editHills)||
-    !!(chartNote?.note||$('#editarea trix-editor')?.textContent?.trim());
+  const live=$('#editarea trix-editor');
+  const note=live?(live.editor?.getDocument().toString()??live.textContent):chartNote?.note;
+  return JSON.stringify(project.hills)!==JSON.stringify(editHills)||!!note?.trim();
 }
 function changePage(index,p,scope=''){
   project=p;page=index;docsTab='All';view=null;filter=query='';scopeFilter=scope;
@@ -56,6 +59,12 @@ function paint(direction='next',state={}){
   if(direction!=='refresh')$('#toast').hidden=true;
   render();
   if(view&&!drawView()){
+    // An edit and its reader may both refer to a deleted item. Walk only
+    // through Daymark entries, stopping at the first surviving caller.
+    if(entryNumber>0){
+      history.back();
+      return false;
+    }
     view=null;
     render();
     remember();
@@ -65,9 +74,10 @@ function paint(direction='next',state={}){
   if(boardEl)boardEl.scrollLeft=state.x||0;
   scrollTo(0,state.y||0);
   animateScreen(direction);
+  return true;
 }
 function visit(index,p,next,scope=''){
-  if(!canLeave(next?.kind))return;
+  if(!canLeave(next?.kind))return false;
   const from=screenTitle();
   remember();
   const old=route();
@@ -77,8 +87,9 @@ function visit(index,p,next,scope=''){
     entryNumber++;
     history.pushState(snapshot(),'',route());
   }
-  paint();
+  if(!paint())return false;
   remember();
+  return true;
 }
 function go(index,p=project,scope=''){
   visit(index,p,null,scope);
@@ -95,7 +106,7 @@ function selectDocsTab(tab){
 function openView(kind,id=null,extra={},p=project){
   const sameProject=page<4&&p.id===project.id;
   const base=sameProject||kind==='shortcuts'||kind==='new-project'?page:defaultPage[kind];
-  visit(base,p,{kind,id,extra});
+  return visit(base,p,{kind,id,extra});
 }
 function back(){
   if(!view||busy)return;
@@ -111,13 +122,13 @@ function parseRoute(){
   if(Object.hasOwn(defaultPage,kind)&&(p||defaultPage[kind]>=4)){
     return {p:p||db.projects[0],index:defaultPage[kind],next:{kind,id:id??null,extra:{}}};
   }
-  const index=slugs.indexOf(kind);
-  if(index<0||index===4||index<4&&!p)return null;
+  const index=Number(Object.keys(slugs).find(key=>slugs[key]===kind));
+  if(!Number.isInteger(index)||index<4&&!p)return null;
   return {p:p||db.projects[0],index,next:null,tab:index===3?tabNames.find(t=>t.toLowerCase()===id):null};
 }
 function loadRoute(direction='next'){
   const dest=parseRoute()||{p:db.projects[0],index:6,next:null};
-  const state=history.state?.version===2?history.state:null;
+  const state=history.state?.version===2&&Object.hasOwn(slugs,history.state.page)?history.state:null;
   if(state){
     entryNumber=state.entryNumber;
     project=db.projects.find(p=>p.id===state.project)||dest.p;
@@ -132,13 +143,19 @@ function loadRoute(direction='next'){
     docsTab=dest.tab||'All';
     remember();
     if(dest.next){
-      view={...dest.next,from:pages[page]};
+      if(['edit-scope','new-scope'].includes(dest.next.kind)){
+        view={kind:'chart-update',from:pages[page]};
+        entryNumber++;
+        history.pushState(snapshot(),'',route());
+      }
+      view={...dest.next,from:screenTitle()};
       entryNumber++;
       history.pushState(snapshot(),'',route());
     }
   }
-  paint(direction,state||{});
+  if(!paint(direction,state||{}))return false;
   remember();
+  return true;
 }
 history.scrollRestoration='manual';
 window.addEventListener('popstate',()=>{
@@ -151,7 +168,7 @@ window.addEventListener('popstate',()=>{
     else history.pushState(snapshot(),'',route());
     return;
   }
-  loadRoute(delta>0?'back':'next');
+  if(!loadRoute(delta>0?'back':'next'))return;
   if(afterReturn){toast(afterReturn);afterReturn=''}
 });
 
@@ -199,7 +216,7 @@ function drawView(){
 }
 function viewCard(c,p=project){if(c)openView('card',c.id,{},p)}
 function cardForm(card,mail,scope=scopeFilter){
-  openView(card?'edit-card':'new-card',card?.id,{scope,mail:mail?.id});
+  return openView(card?'edit-card':'new-card',card?.id,{scope,mail:mail?.id});
 }
 function docForm(doc,edit=false,p=project){openView(doc?edit?'edit-document':'document':'new-document',doc?.id,{},p)}
 function filePage(f,p=project){openView('file',f.id,{},p)}
@@ -212,6 +229,9 @@ function showKeys(){openView('shortcuts')}
 function chartHistory(){openView('history')}
 function scopeDetails(scope){openView('scope',scope.id)}
 function scopeForm(scope){
-  if($('#editarea .writer'))chartNote=Writing.read($('#editarea'));
+  if($('#editarea .writer')){
+    try{chartNote=Writing.read($('#editarea'))}
+    catch(error){toast(error.message);return}
+  }
   openView(scope?'edit-scope':'new-scope',scope?.id);
 }

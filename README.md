@@ -36,7 +36,7 @@ The editor, font and illustrations are packaged locally. The app needs no accoun
 | D | Mark an open card done |
 | E | Edit the current card |
 | Esc | Close a menu, leave expanded PDF mode or go back |
-| Ctrl/Cmd+Enter | Save a form |
+| Ctrl/Cmd+Enter | Save an editable form or a hill update |
 | ? | Show the shortcuts |
 
 The jump menu searches project names, card text, numbers, labels, emails, file names, writing and check-ins. It also offers actions for the current project. **My day** collects open work across projects.
@@ -55,9 +55,9 @@ Click a hill dot to see its cards. Drag it or use the arrow keys to move it. Sav
 
 ### Writing and files
 
-Trix handles card descriptions, document bodies, check-in answers and hill update notes. Titles, labels and checklist lines stay plain text. Formatting is saved with a searchable text version. The toolbar supports links, lists, headings, quotes, code, emphasis and undo. Use **Docs** for attachments.
+Trix handles card descriptions, document bodies, check-in answers and hill update notes. Titles, labels and checklist lines stay plain text. Formatting is saved with a searchable text version. The toolbar supports links, lists, headings, quotes, code, emphasis, strikethrough and undo. Pasted HTML is filtered before Trix inserts it. Images and attachments are excluded. Use **Docs** for files.
 
-Drop emails and files on a project tile or anywhere in an open project, outside an edit form. Daymark files them directly into that project’s **Docs**. You can also use **Docs → Upload**. Each file must be nonempty and no larger than 25 MiB. Document tabs show writing, messages or files. Downloads retain the original bytes.
+Drop emails and files on a project tile or anywhere in an open project, outside an edit form. Daymark files them directly into that project’s **Docs**. You can also use **Docs → Upload**. Each file must be nonempty and no larger than 25 MiB. Document tabs show writing, messages or files. Downloads retain the original bytes. Drop individual files rather than folders. If a batch stops, the notice identifies the failed file and how many earlier items were saved.
 
 Click a PDF to read it in Daymark. Use the page arrows, zoom, fit-width and expand controls. The left and right arrow keys also turn pages when the preview has focus. Press Escape to leave expanded mode. Protected or unreadable files can still be downloaded. Try **Website Redesign → Docs → Files → Homepage studies.pdf** in the HTML preview or a fresh demo database.
 
@@ -90,7 +90,7 @@ py -3.13 -B build.py
 py -3.13 -B -m unittest discover -s tests
 ```
 
-The Python tests exercise the packaged HTTP handlers in memory. The optional end-to-end suite runs against a temporary demo database and the standalone HTML file. With Playwright and Google Chrome installed for development, run `python tests/browser.py`. Neither is needed to run Daymark.
+The Python tests check that the zipapp matches the source files before exercising the packaged HTTP handlers in memory. Rebuild after changing anything under `app/`. The end-to-end suite tests the zipapp with a temporary demo database and the standalone HTML file. It also checks rich-text round trips, external image blocking, keyboard shortcuts, draft preservation, bookmark navigation, and recovery after failed saves and PDF loads. With Playwright and Google Chrome installed for development, run `python tests/browser.py`. Neither is needed to run Daymark.
 
 PDF previews use [PDF.js](https://github.com/mozilla/pdf.js) 6.5.438. The local renderer, worker and supplementary fonts, character maps and image decoders come from pdfjs-dist. [PDF.js and resource licenses](app/static/PDFjs-LICENSE.txt). Trix 2.1.21 was vendored from the supplied npm package. Its editor and stylesheet are included in both builds. See the [Trix MIT license](app/static/Trix-LICENSE.txt) and [Inter SIL Open Font License](app/static/Inter-LICENSE.txt).
 

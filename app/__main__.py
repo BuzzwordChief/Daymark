@@ -10,10 +10,9 @@ from pathlib import Path
 import sqlite3
 import webbrowser
 from uuid import uuid4
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 
-from boards import maintain
-
+from boards import DONE, MAYBE, NOT_NOW, maintain
 from mailreader import preview
 from sample import workspace
 
@@ -32,16 +31,38 @@ def backup(source, target):
             raise
 
 
+MAX_BYTES = 25 * 1024 * 1024
+COLUMN_COLORS = {'doing', 'waiting', 'coral', 'todo', 'done', 'later'}
+
+
+def encode_state(data):
+    return json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+
+
 def validate_state(data, previous):
-    projects = data['projects']
-    if not isinstance(projects, list) or not projects or not isinstance(data['mail'], list):
-        raise ValueError('Bad workspace')
-    if not isinstance(data.get('pins', []),list):
-        raise ValueError('Invalid pins')
     def key(item):
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', item['id']):
             raise ValueError('Invalid identifier')
         return item['id']
+
+    def label(value):
+        return isinstance(value, str) and value.strip()
+
+    def validate_scopes(scopes):
+        if not isinstance(scopes, list):
+            raise ValueError('Invalid hill chart')
+        for h in scopes:
+            if (type(h['pos']) not in (int, float) or not 0 <= h['pos'] <= 100
+                    or type(h['color']) is not int or not 0 <= h['color'] < 8
+                    or not label(h['name'])):
+                raise ValueError('Invalid hill scope')
+
+    projects = data['projects']
+    if not isinstance(projects, list) or not projects or not isinstance(data['mail'], list):
+        raise ValueError('Bad workspace')
+    pins = data.get('pins', [])
+    if not isinstance(pins, list) or any(type(i) is not int for i in pins):
+        raise ValueError('Invalid pins')
     ids = {key(p) for p in projects}
     if len(ids) != len(projects) or not {key(p) for p in previous['projects']} <= ids:
         raise ValueError('Invalid projects')
@@ -49,35 +70,45 @@ def validate_state(data, previous):
     existing_mail = {m['id'] for m in previous['mail']}
     card_ids = set()
     for p in projects:
-        if not isinstance(p['name'], str) or not p['name'].strip():
+        if not label(p['name']):
             raise ValueError('Missing project name')
-        for field in ('cards','docs','history','hills','checks'):
-            if not isinstance(p[field],list):
+        for field in ('cards', 'docs', 'history', 'hills', 'checks'):
+            if not isinstance(p[field], list):
                 raise ValueError('Missing collection')
-        for field in ('columns','files'):
+        for field in ('columns', 'files'):
             if not isinstance(p.get(field, []), list):
                 raise ValueError('Invalid collection')
-        if not all((p['id'],key(f)) in existing_files for f in p.get('files', [])):
+        if not all((p['id'], key(f)) in existing_files for f in p.get('files', [])):
             raise ValueError('Unknown file')
-        if not isinstance(p.get('archiveDays',30), int) or not 0 <= p.get('archiveDays',30) <= 3650:
+        days = p.get('archiveDays', 30)
+        if type(days) is not int or not 0 <= days <= 3650:
             raise ValueError('Invalid retention')
-        for h in p['hills']:
-            if not 0 <= h['pos'] <= 100 or not isinstance(h['color'],int) or not h['name'].strip():
-                raise ValueError('Invalid hill scope')
+        validate_scopes(p['hills'])
+        for record in p['history']:
+            validate_scopes(record['hills'])
+        for doc in p['docs']:
+            if not label(doc['title']) or not isinstance(doc['body'], str):
+                raise ValueError('Invalid document')
+        lanes = {MAYBE, NOT_NOW, DONE}
+        if 'columns' not in p:
+            lanes.update((1, 2))  # Legacy stages, converted by maintain().
         for col in p.get('columns', []):
-            if col['color'] not in ('doing','waiting','coral','todo','done','later') or type(col['id']) is not int:
+            if (col['color'] not in COLUMN_COLORS or type(col['id']) is not int
+                    or col['id'] <= 0 or col['id'] in lanes or not label(col['name'])):
                 raise ValueError('Invalid column')
+            lanes.add(col['id'])
         for c in p['cards']:
-            if not isinstance(c['id'],int) or c['id'] in card_ids or not c['title'].strip():
+            if (type(c['id']) is not int or c['id'] in card_ids or not label(c['title'])
+                    or type(c['lane']) is not int or c['lane'] not in lanes
+                    or not isinstance(c.get('body', ''), str) or not isinstance(c['steps'], list)):
                 raise ValueError('Invalid card')
             card_ids.add(c['id'])
             if 'active' in c:
                 date.fromisoformat(c['active'])
-    if not isinstance(data['next'],int) or data['next'] <= max(card_ids,default=0):
+    if type(data['next']) is not int or data['next'] <= max(card_ids, default=0):
         raise ValueError('Invalid card sequence')
     if not all(key(m) in existing_mail for m in data['mail']):
         raise ValueError('Unknown message')
-    maintain(data)
 
 
 def initialize(path, blank):
@@ -87,13 +118,13 @@ def initialize(path, blank):
         db.execute('CREATE TABLE IF NOT EXISTS uploads(id TEXT PRIMARY KEY, filename TEXT, content BLOB)')
         sample = b'' if blank else asset('website-study.pdf')
         seed = workspace(blank, len(sample))
-        inserted = db.execute('INSERT OR IGNORE INTO workspace VALUES(1,0,?)', (json.dumps(seed),))
+        inserted = db.execute('INSERT OR IGNORE INTO workspace VALUES(1,0,?)', (encode_state(seed),))
         if inserted.rowcount and sample:
             info = seed['projects'][0]['files'][0]
             db.execute('INSERT INTO uploads VALUES(?,?,?)', (info['id'], info['title'], sample))
 
         old, = db.execute('SELECT data FROM workspace WHERE id=1').fetchone()
-        current = json.dumps(maintain(json.loads(old)))
+        current = encode_state(maintain(json.loads(old)))
         if current != old:
             db.execute('UPDATE workspace SET rev=rev+1,data=? WHERE id=1', (current,))
 
@@ -108,7 +139,7 @@ def asset(name):
 class Handler(BaseHTTPRequestHandler):
     def reply(self, body, mime='application/json', status=200, filename=None):
         if not isinstance(body, bytes):
-            body = json.dumps(body).encode()
+            body = encode_state(body).encode()
         self.send_response(status)
         self.send_header('Content-Type', mime)
         self.send_header('Content-Length', str(len(body)))
@@ -128,8 +159,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self.allowed():
-            return self.send_error(403)
-        name = self.path[1:] or 'index.html'
+            return self.reply('Invalid local request.', status=403)
+        name = urlsplit(self.path).path[1:] or 'index.html'
         types = {'navigation.js':'text/javascript','motion.js':'text/javascript',
                  'pdf-preview.js':'text/javascript','pdf.mjs':'text/javascript',
                  'pdf.worker.mjs':'text/javascript','pdf-assets.json':'application/json',
@@ -142,7 +173,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(asset(name), types[name])
         with closing(sqlite3.connect(self.server.db)) as db:
             if name == 'state':
-                rev, data = db.execute('SELECT rev,data FROM workspace').fetchone()
+                rev, data = db.execute('SELECT rev,data FROM workspace WHERE id=1').fetchone()
                 return self.reply(dict(rev=rev, data=json.loads(data)))
             if name.startswith('download/'):
                 row = db.execute('SELECT filename,content FROM uploads WHERE id=?', (name[9:],)).fetchone()
@@ -152,40 +183,58 @@ class Handler(BaseHTTPRequestHandler):
                 row = db.execute('SELECT ext,original FROM messages WHERE id=?', (name[9:],)).fetchone()
                 if row:
                     return self.reply(row[1], 'application/octet-stream', filename='message.' + row[0])
-        self.send_error(404)
+        self.reply('Item not found.', status=404)
 
     def do_POST(self):
         if not self.allowed() or self.headers.get('X-Daymark') != 'local':
-            return self.send_error(403)
+            return self.reply('Invalid local request.', status=403)
         try:
             size = int(self.headers.get('Content-Length', '0'))
             rev = int(self.headers['If-Match'])
         except (ValueError, TypeError):
-            return self.send_error(400)
-        if not 0 < size <= 25 * 1024 * 1024:
-            return self.reply('Choose a nonempty file up to 25 MB.', status=413)
+            return self.reply('Missing or invalid request headers.', status=400)
+        if size <= 0:
+            return self.reply('Please send a nonempty file or workspace.', status=400)
+        if size > MAX_BYTES:
+            return self.reply('The request exceeds 25 MiB.', status=413)
         payload = self.rfile.read(size)
         if len(payload) != size:
             return self.reply('Incomplete upload. Please try again.', status=400)
+
+        path = urlsplit(self.path).path
+        parts = path.split('/', 3)
+        if path.startswith('/import/'):
+            if len(parts) != 4 or parts[2] not in ('msg', 'eml'):
+                return self.reply('Unknown email import.', status=404)
+            # Decoding can be slow. Acquire the write lock and check the
+            # revision only after the preview has been prepared.
+            try:
+                mail = preview(payload, parts[2])
+            except Exception:
+                return self.reply('Could not read the message. Try saving it as an Outlook Unicode .msg or .eml file.', status=400)
+            mail.update(id=uuid4().hex, date=date.today().isoformat(), projects=[parts[3]])
+        elif path != '/state' and not path.startswith('/upload/'):
+            return self.reply('Unknown operation.', status=404)
+
         with closing(sqlite3.connect(self.server.db)) as db, db:
             db.execute('BEGIN IMMEDIATE')
-            current, old = db.execute('SELECT rev,data FROM workspace').fetchone()
+            current, old = db.execute('SELECT rev,data FROM workspace WHERE id=1').fetchone()
             if current != rev:
                 return self.reply('Another window changed your workspace. Reload before saving.', status=409)
-            if self.path == '/state':
+            previous = json.loads(old)
+            if path == '/state':
                 try:
                     data = json.loads(payload)
-                    validate_state(data, json.loads(old))
+                    validate_state(data, previous)
                 except (TypeError, ValueError, KeyError, AttributeError, IndexError, RecursionError):
                     return self.reply('Invalid workspace update. Nothing was saved.', status=400)
-                removed = {m['id'] for m in json.loads(old)['mail']} - {m['id'] for m in data['mail']}
+                removed = {m['id'] for m in previous['mail']} - {m['id'] for m in data['mail']}
                 db.executemany('DELETE FROM messages WHERE id=?', [(key,) for key in removed])
-                previous = {f['id'] for p in json.loads(old)['projects'] for f in p.get('files', [])}
+                old_files = {f['id'] for p in previous['projects'] for f in p.get('files', [])}
                 kept = {f['id'] for p in data['projects'] for f in p.get('files', [])}
-                db.executemany('DELETE FROM uploads WHERE id=?', [(key,) for key in previous - kept])
-            elif self.path.startswith('/upload/'):
-                data = json.loads(old)
-                parts = self.path.split('/', 3)
+                db.executemany('DELETE FROM uploads WHERE id=?', [(key,) for key in old_files - kept])
+            elif path.startswith('/upload/'):
+                data = previous
                 project = next((p for p in data['projects'] if p['id'] == parts[2]), None)
                 if not project or len(parts) != 4:
                     return self.reply('Choose a project and a file.', status=400)
@@ -195,35 +244,28 @@ class Handler(BaseHTTPRequestHandler):
                 key = uuid4().hex
                 project.setdefault('files', []).insert(0, dict(id=key, title=name, size=size, date=date.today().isoformat()))
                 db.execute('INSERT INTO uploads VALUES(?,?,?)', (key, name, payload))
-            elif self.path.startswith(('/import/msg', '/import/eml')):
-                parts = self.path.split('/')
-                ext = parts[2]
-                if ext not in ('msg','eml') or len(parts) != 4:
-                    return self.send_error(404)
-                try:
-                    mail = preview(payload, ext)
-                except Exception:
-                    return self.reply('Could not read the message. Try saving it as an Outlook Unicode .msg or .eml file.', status=400)
-                mail.update(id=uuid4().hex, date=date.today().isoformat())
-                data = json.loads(old)
+            else:
+                data = previous
                 if not any(p['id'] == parts[3] for p in data['projects']):
                     return self.reply('Project not found.', status=404)
-                mail.update(projects=[parts[3]])
                 data['mail'].insert(0, mail)
-                db.execute('INSERT INTO messages VALUES(?,?,?)', (mail['id'], ext, payload))
-            else:
-                return self.send_error(404)
-            maintain(data)
-            if len(json.dumps(data, ensure_ascii=False).encode()) > 25 * 1024 * 1024:
+                db.execute('INSERT INTO messages VALUES(?,?,?)', (mail['id'], parts[2], payload))
+            try:
+                encoded = encode_state(maintain(data))
+                length = len(encoded.encode('utf-8'))
+            except (TypeError, ValueError, KeyError, AttributeError, IndexError, RecursionError):
+                db.rollback()
+                return self.reply('Invalid workspace update. Nothing was saved.', status=400)
+            if length > MAX_BYTES:
                 db.rollback()
                 return self.reply('This update would exceed the workspace text limit.', status=413)
-            db.execute('UPDATE workspace SET rev=rev+1,data=?', (json.dumps(data),))
+            db.execute('UPDATE workspace SET rev=rev+1,data=? WHERE id=1', (encoded,))
         self.reply(dict(rev=rev+1, data=data))
 
 
 def main():
     parser = argparse.ArgumentParser(description='Daymark local workspace')
-    parser.add_argument('--db', type=Path, default=Path.home() / 'Daymark.sqlite3')
+    parser.add_argument('--db', type=Path)
     parser.add_argument('--port', type=int, default=0)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--blank', action='store_true', help='Start without examples (the default)')
@@ -231,8 +273,8 @@ def main():
     parser.add_argument('--no-browser', action='store_true')
     parser.add_argument('--backup', type=Path, help='Write a consistent backup to a new file and exit')
     args = parser.parse_args()
-    if args.demo and args.db == Path.home() / 'Daymark.sqlite3':
-        args.db = Path.home() / 'Daymark-demo.sqlite3'
+    if args.db is None:
+        args.db = Path.home() / ('Daymark-demo.sqlite3' if args.demo else 'Daymark.sqlite3')
     if args.backup:
         backup(args.db.resolve(), args.backup)
         print(f'Backup saved to {args.backup}')

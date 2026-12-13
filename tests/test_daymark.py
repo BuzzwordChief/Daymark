@@ -3,15 +3,27 @@ from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
+import copy
 import json
 import sqlite3
 import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
+from zipfile import ZipFile
 from zipimport import zipimporter
 
 archive = str(Path(__file__).resolve().parents[1] / 'Daymark.pyz')
+# The suite deliberately exercises the distributed artifact. Fail clearly if
+# a source change hasn't been packaged, including added or removed files.
+source = Path(archive).parent / 'app'
+with ZipFile(archive) as package:
+    files = {f.relative_to(source).as_posix(): f for f in source.rglob('*')
+             if f.is_file() and '__pycache__' not in f.parts}
+    entries = {name for name in package.namelist() if not name.endswith('/')}
+    if entries != files.keys() or any(package.read(k) != f.read_bytes() for k, f in files.items()):
+        raise RuntimeError('Daymark.pyz is stale. Run build.py before testing.')
 sys.path.insert(0, archive)
 loader = zipimporter(archive)
 app = dict(__loader__=loader, __name__='daymark')
@@ -48,9 +60,9 @@ def fixture_msg():
 
 
 class Request:
-    def __init__(self, path, body, rev, origin):
+    def __init__(self, path, body, rev, origin, method=None):
         headers = f'Host: 127.0.0.1:8123\r\nX-Daymark: local\r\nOrigin: {origin}\r\n'
-        method = 'POST' if body else 'GET'
+        method = method or ('POST' if body else 'GET')
         wire = f'{method} /{path} HTTP/1.0\r\n{headers}Content-Length: {len(body)}\r\nIf-Match: {rev}\r\n\r\n'
         self.input = BytesIO(wire.encode() + body)
         self.output = bytearray()
@@ -71,8 +83,8 @@ class DaymarkTest(unittest.TestCase):
         self.initialize(self.path, False)
         self.server = SimpleNamespace(host='127.0.0.1:8123', url='http://127.0.0.1:8123', db=self.path)
 
-    def request(self, path, body=b'', status=200, rev=0, origin=None):
-        req = Request(path, body, rev, origin or self.server.url)
+    def request(self, path, body=b'', status=200, rev=0, origin=None, method=None):
+        req = Request(path, body, rev, origin or self.server.url, method)
         app['Handler'](req, ('127.0.0.1', 123), self.server)
         header, response = bytes(req.output).split(b'\r\n\r\n', 1)
         self.assertEqual(int(header.split()[1]), status)
@@ -119,6 +131,7 @@ class DaymarkTest(unittest.TestCase):
         self.assertEqual(cards[0]['lane'], 0)
         self.assertEqual(cards[1]['lane'], -1)
         self.assertTrue(cards[1]['automatic'])
+        self.assertEqual(cards[1]['active'], cards[1]['archived'])
         self.assertEqual(cards[1]['stamps'][-1]['event'], 'Auto-archived')
         self.assertNotIn('by', cards[1]['stamps'][-1])
         self.assertEqual(cards[-1]['lane'], 3)
@@ -254,6 +267,123 @@ class DaymarkTest(unittest.TestCase):
         self.assertIn('<trix-editor', self.request('writing.js').decode())
         self.assertNotIn('contenteditable="true"', self.request('writing.js').decode())
         self.assertNotIn('Inbox', self.request('app.js').decode())
+
+    def test_api_errors_and_query_strings(self):
+        self.assertEqual(self.request('?source=test'), self.request(''))
+        self.assertEqual(self.request('state?cache=off'), self.request('state'))
+        for path, body, status in [
+            ('state', b'', 400), ('missing', b'{}', 404), ('import/eml', b'bad', 404)
+        ]:
+            with self.subTest(path=path):
+                error = self.request(path, body, method='POST', status=status)
+                self.assertIsInstance(error, str)
+        self.assertEqual(self.request('state')['rev'], 0)
+
+    def test_reject_invalid_types_references_and_lanes(self):
+        before = self.request('state')
+
+        def column(n, name='Review'):
+            return dict(id=n, name=name, color='doing')
+
+        for field, value in [
+            (('archiveDays',), True),
+            (('hills', 0, 'color'), False),
+            (('hills', 0, 'color'), 8),
+            (('hills', 0, 'color'), -1),
+            (('hills', 0, 'pos'), True),
+            (('cards', 0, 'id'), True),
+            (('cards', 0, 'lane'), False),
+            (('cards', 0, 'lane'), 37),
+            (('docs', 0, 'body'), None),
+            (('columns',), [column(4, '  ')]),
+            (('columns',), [column(4), column(4, 'Duplicate')]),
+            *[(('columns',), [column(n)]) for n in (-1, 0, 3, True)]
+        ]:
+            with self.subTest(field=field, value=value):
+                data = copy.deepcopy(before['data'])
+                record = data['projects'][0]
+                for step in field[:-1]:
+                    record = record[step]
+                record[field[-1]] = value
+                self.request('state', json.dumps(data).encode(), status=400)
+        blank = app['workspace'](True)
+        blank['next'] = True
+        with self.assertRaises(ValueError):
+            app['validate_state'](blank, blank)
+        self.assertEqual(self.request('state'), before)
+
+    def test_utf8_storage_matches_budget_and_maintains_once(self):
+        data = self.request('state')['data']
+        data['projects'][0]['name'] = 'Überblick · 東京'
+        encoded = app['encode_state'](data)
+        with patch.dict(app, MAX_BYTES=len(encoded.encode()), maintain=Mock(wraps=app['maintain'])):
+            self.request('state', encoded.encode())
+            app['maintain'].assert_called_once()
+        with closing(sqlite3.connect(self.path)) as db:
+            stored, = db.execute('SELECT data FROM workspace WHERE id=1').fetchone()
+        self.assertEqual(stored, encoded)
+
+    def test_mail_parser_runs_before_write_lock(self):
+        def read_mail(payload, ext):
+            with closing(sqlite3.connect(self.path,timeout=0)) as other:
+                other.execute('BEGIN IMMEDIATE')
+                other.rollback()
+            return dict(title='Parsed',sender='Author',body='Message',ext=ext)
+        with patch.dict(app, preview=read_mail):
+            self.request('import/msg/site', b'body')
+
+    def test_explicit_db_overrides_demo_default(self):
+        default = Path.home() / 'Daymark.sqlite3'
+        destination = self.path.with_name('dummy-copy')
+        # Mock backup to verify the CLI selection without accessing a work database.
+        with patch.dict(app, backup=Mock()), patch.object(sys, 'argv', [
+                archive, '--demo', '--db', str(default), '--backup', str(destination)]):
+            app['main']()
+            app['backup'].assert_called_once_with(default.resolve(), destination)
+
+    def test_msg_padding_and_v3_high_words(self):
+        for mode in ('padding', 'size'):
+            raw = bytearray(fixture_msg())
+            for i in range(4):
+                offset = 1024 + i * 128
+                if mode == 'padding':
+                    raw[offset+62] = 33
+                else:
+                    struct.pack_into('<I', raw, offset+120+4, 17)
+            with self.subTest(mode=mode):
+                m = app['preview'](bytes(raw), 'msg')
+                self.assertEqual((m['title'], m['sender'], m['body']), ('Team review', 'André', 'Next steps'))
+
+    def test_msg_missing_directory_and_mini_fat(self):
+        for offset, fmt, value in [(30, '<H', 65535), (48, '<I', 0xfffffffe),
+                                   (64, '<I', 0), (64, '<I', 0xffffffff)]:
+            raw = bytearray(fixture_msg())
+            struct.pack_into(fmt, raw, offset, value)
+            with self.subTest(offset=offset, value=value), self.assertRaises(ValueError):
+                app['preview'](bytes(raw), 'msg')
+
+    def test_msg_sender_email_fallback(self):
+        raw = fixture_msg().replace('0C1A'.encode('utf-16-le'), '0C1F'.encode('utf-16-le'))
+        self.assertEqual(app['preview'](raw, 'msg')['sender'], 'André')
+
+    def test_eml_nested_hidden_sections_and_decoded_whitespace(self):
+        raw = (b'Subject: =?UTF-8?B?ICAg?=\r\nFrom: =?UTF-8?B?ICAg?=\r\n'
+               b'Content-Type: text/html; charset=utf-8\r\n\r\n'
+               b'<head><style>unused</style><title>Leaked</title></head>'
+               b'<body>Actual<script>hidden</script></body>')
+        mail = app['preview'](raw, 'eml')
+        self.assertEqual(mail['body'], 'Actual')
+        self.assertEqual(mail['title'], '(No subject)')
+        self.assertEqual(mail['sender'], 'Unknown sender')
+
+    def test_eml_bad_charset_and_blank_alternative(self):
+        for codec in ('utf-8', 'cp1252'):
+            raw = b'Subject: test\r\nContent-Type: text/plain; charset=x-missing\r\n\r\n' + 'Prix 2€'.encode(codec)
+            self.assertEqual(app['preview'](raw, 'eml')['body'], 'Prix 2€')
+        raw = (b'Subject: test\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n'
+               b'--b\r\nContent-Type: text/plain\r\n\r\n  \r\n'
+               b'--b\r\nContent-Type: text/html\r\n\r\n<p>Actual</p>\r\n--b--\r\n')
+        self.assertEqual(app['preview'](raw, 'eml')['body'], 'Actual')
 
     def test_new_blank(self):
         self.server.db = self.path.with_name('work.sqlite3')

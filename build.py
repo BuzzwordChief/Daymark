@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -21,7 +22,7 @@ css = (static/'style.css').read_text(encoding='utf-8')
 scripts = ('writing','hill','motion','pdf-preview','navigation','app')
 js = '\n'.join((static/(name+'.js')).read_text(encoding='utf-8') for name in scripts)
 sample_pdf = (static/'website-study.pdf').read_bytes()
-initial = json.dumps(workspace(False, len(sample_pdf)))
+initial = json.dumps(workspace(False, len(sample_pdf))).replace('<', r'\u003c')
 adapter = """
 let previewData = INITIAL;
 const builtOn = new Date('BUILT_ON'+'T12:00:00Z');
@@ -58,7 +59,18 @@ window.previewRequest=async(path,options)=>{
   }
   return {ok:true,json:async()=>({data:structuredClone(previewData),rev:0})};
 };
-""".replace('INITIAL',initial).replace('BUILT_ON',day()).replace('STUDY_BYTES',base64.b64encode(sample_pdf).decode())
+""".replace('BUILT_ON',day()).replace('STUDY_BYTES',base64.b64encode(sample_pdf).decode()).replace('INITIAL',initial)
+
+
+def data_url(name, mime):
+    return 'data:' + mime + ';base64,' + base64.b64encode((static/name).read_bytes()).decode()
+
+
+# Substitute resource references before adding sample text and encoded assets.
+html = html.replace('href="mark.svg"', f'href="{data_url("mark.svg", "image/svg+xml")}"')
+css = css.replace('url(inter.woff2)', f'url({data_url("inter.woff2", "font/woff2")})')
+for name in ('cover.svg', 'mark.svg'):
+    js = js.replace(f'src="{name}"', f'src="{data_url(name, "image/svg+xml")}"')
 html = html.replace('<link rel="stylesheet" href="/style.css">','<style>'+css+'</style>')
 html = html.replace('<link rel="stylesheet" href="/trix.css">','<style>'+(static/'trix.css').read_text(encoding='utf-8')+'</style>')
 html = html.replace('<script defer src="/trix.js"></script>','<script src="data:text/javascript;base64,'+base64.b64encode((static/'trix.js').read_bytes()).decode()+'"></script>')
@@ -70,11 +82,18 @@ for name in ['pdf.mjs','pdf.worker.mjs','pdf-assets.json','PDFjs-LICENSE.txt']:
     raw = (static/name).read_bytes()
     data = raw.decode().replace('</', '<\\/') if name.endswith('.json') else base64.b64encode(raw).decode()
     html = html.replace('<!--APP-->',f'<script type="application/octet-stream" id="embedded-{name}">{data}</script><!--APP-->')
-html = html.replace('<!--APP-->', '<script>'+adapter+js+'</script>')
-for name in ['inter.woff2','cover.svg','mark.svg']:
-    mime = 'font/woff2' if name.endswith('.woff2') else 'image/svg+xml'
-    html = html.replace(name, 'data:'+mime+';base64,'+base64.b64encode((static/name).read_bytes()).decode())
-html = html.replace('<head>', '<head>\n<!-- '+(static/'Inter-LICENSE.txt').read_text(encoding='utf-8')+' -->')
-if (static/'Trix-LICENSE.txt').exists():
-    html = html.replace('<head>', '<head>\n<!-- '+(static/'Trix-LICENSE.txt').read_text(encoding='utf-8').replace('--','—')+' -->')
-(root/'Daymark-preview.html').write_text(html,encoding='utf-8')
+source = adapter + js
+digest = base64.b64encode(hashlib.sha256(source.encode()).digest()).decode()
+policy = (
+    "default-src 'none'; base-uri 'none'; form-action 'none'; "
+    f"script-src 'sha256-{digest}' data: blob: 'wasm-unsafe-eval'; "
+    "style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; "
+    "worker-src blob: data:; connect-src blob: data:"
+)
+charset = '<meta charset="utf-8">'
+html = html.replace(charset, charset + f'\n<meta http-equiv="Content-Security-Policy" content="{policy}">')
+for filename in ('Inter-LICENSE.txt', 'Trix-LICENSE.txt'):
+    notice = (static/filename).read_text(encoding='utf-8').replace('--', '—')
+    html = html.replace('</head>', f'<!-- {notice} -->\n</head>')
+html = html.replace('<!--APP-->', '<script>'+source+'</script>')
+(root/'Daymark-preview.html').write_text(html, encoding='utf-8', newline='\n')

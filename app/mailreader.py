@@ -10,18 +10,18 @@ import sys
 class PlainText(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.hidden = False
+        self.hidden = 0
         self.parts = []
 
     def handle_starttag(self, tag, attrs):
         if tag in ('style', 'script', 'head'):
-            self.hidden = True
-        if tag in ('br', 'p', 'div', 'li', 'tr'):
+            self.hidden += 1
+        if not self.hidden and tag in ('br', 'p', 'div', 'li', 'tr'):
             self.parts.append('\n')
 
     def handle_endtag(self, tag):
         if tag in ('style', 'script', 'head'):
-            self.hidden = False
+            self.hidden = max(0, self.hidden - 1)
 
     def handle_data(self, data):
         if not self.hidden:
@@ -31,6 +31,7 @@ class PlainText(HTMLParser):
 def plain(html):
     parser = PlainText()
     parser.feed(html)
+    parser.close()
     return '\n'.join(line.strip() for line in ''.join(parser.parts).splitlines() if line.strip())
 
 
@@ -45,9 +46,10 @@ def msg_properties(data):
     """Read selected root streams in a Microsoft Compound File (MS-CFB)."""
     if not data.startswith(bytes.fromhex('d0cf11e0a1b11ae1')) or len(data) < 512:
         raise ValueError('Not an Outlook message')
-    sector_size = 1 << unpack_from('<H', data, 30)[0]
-    if sector_size not in (512, 4096):
+    shift = unpack_from('<H', data, 30)[0]
+    if shift not in (9, 12):
         raise ValueError('Invalid sector size')
+    sector_size = 1 << shift
     total = len(data) // sector_size - 1
     end = 0xfffffffe
 
@@ -58,8 +60,8 @@ def msg_properties(data):
         return data[start:start + sector_size]
 
     count, directory = unpack_from('<II', data, 44)
-    mini, _, dif, n_dif = unpack_from('<4I', data, 60)
-    if count > total or n_dif > total:
+    mini, n_mini, dif, n_dif = unpack_from('<4I', data, 60)
+    if count > total or n_dif > total or n_mini > total:
         raise ValueError('Invalid allocation table')
     ids = integers(data[76:512])
     seen = set()
@@ -87,9 +89,18 @@ def msg_properties(data):
             i = table[i]
         return bytes(content[:size])
 
+    def stream(entry):
+        # Version 3 (512-byte sectors) leaves the upper size word undefined.
+        return unpack_from('<II' if sector_size == 512 else '<IQ', entry, 116)
+
     entries = chain(directory, fat, sector, len(data))
-    small_fat = integers(chain(mini, fat, sector, len(data))) if mini != end else []
-    root, size = unpack_from('<IQ', entries, 116)
+    if len(entries) < 128:
+        raise ValueError('Missing root entry')
+    mini_data = chain(mini, fat, sector, n_mini * sector_size)
+    if len(mini_data) != n_mini * sector_size:
+        raise ValueError('Truncated mini-FAT')
+    small_fat = integers(mini_data)
+    root, size = stream(entries)
     small = chain(root, fat, sector, size)
 
     def chunk(i):
@@ -109,9 +120,14 @@ def msg_properties(data):
         visited.add(i)
         entry = entries[i * 128:i * 128 + 128]
         stack.extend(unpack_from('<II', entry, 68))
-        name = entry[:64].decode('utf-16-le', 'replace').rstrip('\0').upper()
-        if entry[66] == 2 and name.startswith('__SUBSTG1.0_'):
-            streams[name[12:]] = unpack_from('<IQ', entry, 116)
+        if entry[66] != 2:
+            continue
+        length = unpack_from('<H', entry, 64)[0]
+        if not 2 <= length <= 64 or length % 2:
+            raise ValueError('Invalid directory entry name length')
+        name = entry[:length-2].decode('utf-16-le', 'replace').split('\0', 1)[0].upper()
+        if name.startswith('__SUBSTG1.0_'):
+            streams[name[12:]] = stream(entry)
 
     def get(tag):
         for suffix, codec in [('001F', 'utf-16-le'), ('001E', 'cp1252'), ('0102', 'utf-8')]:
@@ -124,7 +140,28 @@ def msg_properties(data):
 
     if not streams:
         raise ValueError('No Outlook properties found')
-    return get('0037'), get('0C1A') or get('5D01') or get('0042'), get('1000') or plain(get('1013'))
+    sender = get('0C1A') or get('5D01') or get('0042') or get('0C1F')
+    return get('0037'), sender, get('1000') or plain(get('1013'))
+
+
+def eml_body(message):
+    for kind in ('plain', 'html'):
+        part = message.get_body(preferencelist=(kind,))
+        if part is None:
+            continue
+        try:
+            body = part.get_content()
+        except (LookupError, UnicodeError):
+            payload = part.get_payload(decode=True) or b''
+            try:
+                body = payload.decode('utf-8')
+            except UnicodeDecodeError:
+                body = payload.decode('cp1252', 'replace')
+        if kind == 'html':
+            body = plain(body)
+        if body.strip():
+            return body
+    return ''
 
 
 def preview(data, extension):
@@ -136,11 +173,8 @@ def preview(data, extension):
             raise ValueError('Missing message headers')
         subject = str(message.get('Subject', ''))
         sender = str(message.get('From', ''))
-        part = message.get_body(preferencelist=('plain', 'html'))
-        body = ''
-        if part:
-            body = part.get_content()
-            if part.get_content_type() == 'text/html':
-                body = plain(body)
-    return dict(title=subject[:500] or '(No subject)', sender=sender[:500] or 'Unknown sender',
+        body = eml_body(message)
+    if not sender.strip().strip('"').strip():
+        sender = ''
+    return dict(title=subject.strip()[:500] or '(No subject)', sender=sender.strip()[:500] or 'Unknown sender',
                 body=body[:50000].strip(), ext=extension)

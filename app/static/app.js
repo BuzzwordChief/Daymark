@@ -41,7 +41,6 @@ const iso = (offset=0) => {
 const date = (d, long=false) => new Date(d+'T12:00:00').toLocaleDateString('en-US',
   long ? {weekday:'long',month:'long',day:'numeric',year:'numeric'} : {month:'short',day:'numeric'});
 const when = d => d===iso()?'Today':d===iso(1)?'Tomorrow':d===iso(-1)?'Yesterday':date(d);
-const pages = ['Board','Overview','Check-ins','Docs','','My day','All projects'];
 const NOT_NOW=-1,MAYBE=0,DONE=3;
 const isOpen=c=>c.lane!==NOT_NOW&&c.lane!==DONE;
 const columns=p=>[
@@ -60,6 +59,11 @@ let filteredView=null;
 const dayCount=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000);
 function remaining(c,p=project){
   return p.archiveDays&&isOpen(c)?p.archiveDays-dayCount(iso(),c.active):Infinity;
+}
+function archiveNotice(days,short=false){
+  if(days<=0)return 'Due for auto-archive';
+  const unit=days===1?'day':'days';
+  return short?`Auto-archives in ${days} ${unit}`:`Moves to NOT NOW after ${days} more inactive ${unit}.`;
 }
 function stamp(c,event){
   c.active=iso();
@@ -110,8 +114,11 @@ function drawSettings(){
     v=>save(()=>project.archiveDays=+v.days,'Board settings saved'),'Save settings');
   const n=$('[name=days]');
   const warn=()=>{
-    const count=project.cards.filter(c=>isOpen(c)&&dayCount(iso(),c.active)>=+n.value).length;
-    $('#affected').textContent=!+n.value?'Auto-archive is off.':count?`${count} cards will move to NOT NOW when you save.`:'No cards will move yet. Enter 0 to switch off.';
+    const days=n.valueAsNumber, notice=$('#affected');
+    if(!n.validity.valid)return notice.textContent='Enter a whole number from 0 to 3650.';
+    if(days===0)return notice.textContent='Auto-archive is off.';
+    const count=project.cards.filter(c=>isOpen(c)&&dayCount(iso(),c.active)>=days).length;
+    notice.textContent=count?`${count} card${count===1?'':'s'} will move to NOT NOW when you save.`:'No cards will move yet. Enter 0 to switch off.';
   };
   n.oninput=warn;warn();
   const open=column=>{
@@ -167,12 +174,12 @@ let chartObserver, editHills=null;
 window.addEventListener('beforeunload',event=>{
   if((sheet.open&&sheet.dirty)||editHills||busy||$('#inlineCard input')?.value){event.preventDefault();event.returnValue=true}
 });
-function toast(message) {
+function toast(message,duration=2600) {
   clearTimeout(timer);
   document.body.append($('#toast'));
   $('#toast').textContent=message;
   $('#toast').hidden=false;
-  timer=setTimeout(()=>$('#toast').hidden=true,2600);
+  timer=setTimeout(()=>$('#toast').hidden=true,duration);
 }
 function load(payload) {
   db=payload.data;
@@ -194,10 +201,11 @@ function load(payload) {
   rev=payload.rev;
   project=db.projects.find(p=>p.id===project?.id) || db.projects[0];
 }
-async function commit(change, path='/state', file=null) {
-  if(busy){toast('Still saving the previous change.');return false}
+async function commit(change,{path='/state',file=null,keepBindings=false,onError=toast}={}) {
+  if(busy){onError('Still saving the previous change.');return false}
   busy=true;
   const previous=project, previousPage=page;
+  const previousUI={filter,query,scopeFilter,folded:structuredClone(folded),filteredView:structuredClone(filteredView)};
   // Retain original object identities on failure. An open editor may retry
   // its save using the same references even after a network interruption.
   const undo=new Map();
@@ -211,8 +219,17 @@ async function commit(change, path='/state', file=null) {
     change();
     autoArchive();
     const res=await request(path,{method:'POST',headers:{'X-Daymark':'local','If-Match':rev},body:file||JSON.stringify(db)});
-    if(!res.ok)throw Error(await res.json());
-    load(await res.json());
+    if(!res.ok){
+      const reason=await res.json().catch(()=>null);
+      throw Error(typeof reason==='string'?reason:'Save failed (HTTP '+res.status+'). Try again.');
+    }
+    const result=await res.json();
+    // Pinning leaves the page mounted. Its handlers must retain the same
+    // card, document and project objects as the workspace they edit.
+    if(keepBindings){
+      db.pins=result.data.pins;
+      rev=result.rev;
+    }else load(result);
     return true;
   } catch(e) {
     for(const [item,original] of undo){
@@ -222,23 +239,28 @@ async function commit(change, path='/state', file=null) {
     }
     page=previousPage;
     project=previous;
-    toast(e.message || 'Unable to save. Check the local server.');
+    ({filter,query,scopeFilter,filteredView}=previousUI);
+    folded.clear();
+    previousUI.folded.forEach((value,key)=>folded.set(key,value));
+    onError(e.message || 'Unable to save. Check the local server.');
     return false;
   } finally {busy=false;}
 }
 async function save(change,message){
   const before=view;
-  if(!await commit(change))return;
+  if(!await commit(change))return false;
   sheet.dirty=false;
   if(before?.kind==='new-project'){
     view=null;closeSheet();remember();paint();
   }else if(before){
     afterReturn=message||'';
-    return back();
+    back();
+    return true;
   }else{
     render();
   }
   if(message)toast(message);
+  return true;
 }
 function projectStatus(p){
   const n=states.indexOf(p.status);
@@ -246,7 +268,7 @@ function projectStatus(p){
 }
 const checkTitle=()=>project.checks.some(c=>c.date===iso())?'Edit today’s check-in':'Check in';
 function render(){
-  pop.hidden=true;
+  closeMenu();
   chartObserver?.disconnect();
 
   document.title=pages[page]+' · '+(page<4?project.name+' · ':'')+'Daymark';
@@ -277,7 +299,10 @@ function render(){
     if(page===+b.dataset.go)b.setAttribute('aria-current','page');
     b.onclick=()=>go(+b.dataset.go);
   });
-  if(!view||view.kind==='chart-update')[board,overview,checks,docs,null,myDay,projects][page]($('.content'));
+  if(!view||view.kind==='chart-update'){
+    const screens={0:board,1:overview,2:checks,3:docs,5:myDay,6:projects};
+    screens[page]($('.content'));
+  }
   drawPins();
 }
 function projects(el){
@@ -329,15 +354,37 @@ function myDay(el){
     viewCard(c,p);
   });
 }
-function menu(anchor, items) {
+let menuAnchor=null;
+function closeMenu(restore=false){
+  pop.hidden=true;
+  menuAnchor?.setAttribute('aria-expanded','false');
+  if(restore)menuAnchor?.focus({preventScroll:true});
+  menuAnchor=null;
+}
+function menu(anchor,items){
+  if(menuAnchor===anchor&&!pop.hidden)return closeMenu(true);
+  closeMenu();
+  menuAnchor=anchor;
+  anchor.setAttribute('aria-expanded','true');
   pop.innerHTML=items.map(([name,,ico,cls=''])=>`<button class="${cls}">${icon(ico)}${esc(name)}</button>`).join('');
-  $$('button',pop).forEach((b,i)=>b.onclick=()=>{pop.hidden=true; items[i][1]()});
+  const buttons=$$('button',pop);
+  buttons.forEach((b,i)=>b.onclick=()=>{closeMenu();items[i][1]()});
+  pop.onkeydown=e=>{
+    const i=buttons.indexOf(document.activeElement);
+    const target={ArrowDown:(i+1)%buttons.length,ArrowUp:(i+buttons.length-1)%buttons.length,
+                  Home:0,End:buttons.length-1}[e.key];
+    if(target!==undefined){e.preventDefault();buttons[target].focus()}
+    else if(e.key==='Tab')closeMenu(true);
+  };
   pop.hidden=false;
   const rect=anchor.getBoundingClientRect();
-  pop.style.left=Math.min(innerWidth-pop.offsetWidth-12,rect.left)+'px';
+  pop.style.left=Math.max(12,Math.min(innerWidth-pop.offsetWidth-12,rect.left))+'px';
   pop.style.top=rect.bottom+scrollY+6+'px';
+  buttons[0]?.focus({preventScroll:true});
 }
-document.addEventListener('pointerdown',e=>{if(!pop.contains(e.target))pop.hidden=true});
+document.addEventListener('pointerdown',e=>{
+  if(!pop.contains(e.target)&&!menuAnchor?.contains(e.target))closeMenu();
+});
 const jump=$('#jump'),pins=$('#pins');
 const allCards=()=>db.projects.flatMap(p=>p.cards.map(c=>({p,c})));
 const findCard=id=>allCards().find(pair=>pair.c.id===id);
@@ -353,10 +400,10 @@ function drawKeys(){
 function toggleJump(){
   if(!jump.hidden){closeJump();return}
   if(editHills)return toast('Save or cancel your hill update first.');
-  pop.hidden=true;
+  closeMenu();
   jump.hidden=false;
   $('#launcher').setAttribute('aria-expanded','true');
-  jump.innerHTML=`<div class="jumpSearch">${icon('search',20)}<input autocomplete="off" aria-label="Find a project, card or action" placeholder="Find a project, card, doc or action…" aria-controls="choices"><button id="escape" aria-label="Close quick menu"><kbd>Esc</kbd></button></div>
+  jump.innerHTML=`<div class="jumpSearch">${icon('search',20)}<input role="combobox" aria-expanded="true" aria-autocomplete="list" autocomplete="off" aria-label="Find a project, card or action" placeholder="Find a project, card, doc or action…" aria-controls="choices"><button id="escape" aria-label="Close quick menu"><kbd>Esc</kbd></button></div>
     <div id="choices" role="listbox"></div><div class="jumpHint"><kbd>↑</kbd><kbd>↓</kbd> Navigate <kbd>↵</kbd> Open <kbd>J</kbd> Quick menu</div>`;
   const input=$('.jumpSearch input');
   let results=[],selected=0;
@@ -400,12 +447,21 @@ function toggleJump(){
       const content=[v.title,v.hint,v.extra].join(' ').toLowerCase();
       return terms.every(word=>content.includes(word));
     });
-    if(q)results.sort((a,b)=>rank(a)-rank(b));
-    results=results.slice(0,60);
+    if(q){
+      results.sort((a,b)=>rank(a)-rank(b));
+      const groups=new Map();
+      for(const result of results.slice(0,60)){
+        if(!groups.has(result.group))groups.set(result.group,[]);
+        groups.get(result.group).push(result);
+      }
+      results=[...groups.values()].flat();
+    }else results=results.slice(0,60);
     selected=0;
     $('#choices').innerHTML=results.map((v,i)=>`${i===0||v.group!==results[i-1].group?`<div class="groupLabel">${esc(v.group)}</div>`:''}
       <button role="option" aria-selected="${i===0}" id="choice${i}">${icon(v.kind)}<span>${esc(v.title)}</span><small>${esc(v.hint)}</small></button>`).join('')||'<p class="empty">No matches found.</p>';
     $$('#choices button').forEach((b,i)=>b.onclick=()=>choose(i));
+    if(results.length)input.setAttribute('aria-activedescendant','choice0');
+    else input.removeAttribute('aria-activedescendant');
     $('#choices').scrollTop=0;
   }
   function choose(i){
@@ -439,19 +495,25 @@ function pinButton(c){
   return `<button type="button" class="pinBtn" data-pin="${c.id}" aria-pressed="${on}" aria-label="${label}" title="${label} (P)">${icon('pin',17)}</button>`;
 }
 async function togglePin(id){
-  if(busy||editHills||sheet.dirty){toast('Finish editing before changing pins.');return}
+  if(busy||editHills){toast('Finish the current change before changing pins.');return}
   const on=db.pins.includes(id);
-  const ok=await commit(()=>{db.pins=on?db.pins.filter(n=>n!==id):[id,...db.pins]});
-  if(!ok){drawPins();return}
+  const expanded=!pins.hidden&&!pins.classList.contains('shut');
+  const ok=await commit(()=>{db.pins=on?db.pins.filter(n=>n!==id):[id,...db.pins]},{keepBindings:true});
+  if(!ok){drawPins(expanded);return}
   collapsedPins=false;
-  if(view)paint('refresh',snapshot());
-  else{render();remember()}
+  for(const button of $$('.pinBtn[data-pin="'+id+'"]')){
+    const label=on?'Pin to bottom':'Unpin card';
+    button.setAttribute('aria-pressed',String(!on));
+    button.setAttribute('aria-label',label);
+    button.title=label+' (P)';
+  }
+  drawPins(expanded);
   animatePin(id);
   toast(on?'Unpinned':'Pinned to the bottom');
 }
-function drawPins(){
+function drawPins(expanded=false){
   const entries=db.pins.map(findCard).filter(Boolean);
-  const shut=collapsedPins||!!(sheet.open||view||editHills)||window.matchMedia?.('(max-width: 640px)').matches;
+  const shut=!expanded&&(collapsedPins||!!(sheet.open||view||editHills)||window.matchMedia?.('(max-width: 640px)').matches);
   pins.className=shut?'shut':'';
   pins.innerHTML=`<button id="pinToggle" aria-expanded="${!shut}" title="Show or hide pinned cards">${icon('pin',18)}Pinned <b>${entries.length}</b></button>
     <div class="pinTabs">${entries.map(({p,c})=>`<div class="pinTab">
@@ -473,26 +535,38 @@ function drawPins(){
   pins.ondrop=e=>{
     if(!dragged)return;
     e.preventDefault();e.stopPropagation();
-    const id=+dragged.dataset.id;dragged=null;
+    const id=+dragged.dataset.id;
+    dragged.classList.remove('dragging');dragged=null;
+    $$('.lane.target,.card.insert').forEach(el=>el.classList.remove('target','insert'));
     pins.classList.remove('pinTarget');
-    if(!db.pins.includes(id))togglePin(id);else render();
+    if(!db.pins.includes(id))togglePin(id);else drawPins(true);
   };
 }
 document.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.isComposing)return;
   const key=e.key.toLowerCase(),typing=e.target.closest('input,textarea,select,trix-editor,[contenteditable]');
-  if((e.metaKey||e.ctrlKey)&&key==='enter'&&sheet.open&&!busy){
-    e.preventDefault();
-    $('footer button.primary',sheet)?.click();
-    return;
-  }
   if(key==='escape'){
-    if(!jump.hidden){closeJump();$('#launcher').focus();return}
     if(e.target.closest('trix-toolbar'))return;
-    pop.hidden=true;drop.hidden=true;if(sheet.open)cancelSheet();
+    if(!jump.hidden){closeJump();$('#launcher').focus();return}
+    if(!pop.hidden)return closeMenu(true);
+    if(!drop.hidden)return clearDrop();
+    const marks=$('#markOptions');
+    if(marks&&!marks.hidden){marks.hidden=true;$('#setMark').focus();return}
+    const inline=$('#inlineCard');
+    if(inline){inline.remove();$('#create')?.focus();return}
+    if(sheet.open||view?.kind==='chart-update')cancelSheet();
     return;
   }
-  if(!jump.hidden||typing||e.altKey||editHills||!db||busy)return;
+  if(!jump.hidden||!pop.hidden)return;
+  if((e.metaKey||e.ctrlKey)&&key==='enter'&&!e.altKey){
+    if(sheet.open||editHills)e.preventDefault();
+    if(e.repeat||busy)return;
+    const submit=sheet.editable?$('footer button[type=submit]',sheet):
+      view?.kind==='chart-update'?$('#saveChart'):null;
+    submit?.click();
+    return;
+  }
+  if(typing||e.altKey||editHills||!db||busy)return;
   if((e.ctrlKey||e.metaKey)&&key==='k'||!e.ctrlKey&&!e.metaKey&&['j','/'].includes(key)){
     e.preventDefault();toggleJump();return;
   }
@@ -500,7 +574,7 @@ document.addEventListener('keydown',e=>{
   if(view?.kind==='card'){
     if(key==='p')togglePin(Number(view.id));
     if(key==='d'&&$('#park'))$('#finish').click();
-    if(key==='e')$('#editCard').click();
+    if(key==='e'){e.preventDefault();$('#editCard').click()}
   }else if(!sheet.open&&page<4&&key==='c'){e.preventDefault();cardForm()}
   else if(!sheet.open&&key==='?'){e.preventDefault();showKeys()}
 });
@@ -508,22 +582,25 @@ function closeSheet(){
   if(!sheet.open)return;
   sheet.open=false;
   sheet.hidden=true;
+  sheet.className='';
+  sheet.editable=false;
   sheet.dirty=false;
   sheet.dispatchEvent(new Event('close'));
   sheet.replaceChildren();
   main.classList.remove('has-page');
 }
 function cancelSheet(){back()}
-sheet.oninput=()=>sheet.dirty=true;
-sheet.addEventListener('trix-change',()=>sheet.dirty=true);
+function markDirty(){if(sheet.editable)sheet.dirty=true}
+sheet.oninput=markDirty;
+sheet.addEventListener('trix-change',markDirty);
 function pageForm(title, content, submit, action='Save', extra='', cls='') {
-  pop.hidden=true;
+  closeMenu();
   document.title=title+' · '+(page<4?project.name+' · ':'')+'Daymark';
   sheet.open=true;
   if($('#status'))$('#status').disabled=true;
   sheet.hidden=false;
   sheet.className=cls;
-  sheet.onchange=null;
+  sheet.editable=!!submit;
   sheet.dirty=false;
   main.append(sheet);
   main.classList.add('has-page');
@@ -532,7 +609,7 @@ function pageForm(title, content, submit, action='Save', extra='', cls='') {
     <div class="trail"><button type="button" class="link" id="close">${icon('back',16)}Back to ${esc(view?.from||pages[page])}</button></div>
     <h2 class="formTitle">${esc(title)}</h2>
     ${content}
-    ${submit?`<footer>${extra}<button class="primary">${action}</button><button class="btn" type="button" id="cancel">Cancel</button></footer>`:''}</form>`;
+    ${submit?`<footer>${extra}<button type="submit" class="primary">${action}</button><button class="btn" type="button" id="cancel">Cancel</button></footer>`:''}</form>`;
   const form=$('form',sheet);
   form.onsubmit=e=>{
     e.preventDefault();
@@ -588,7 +665,7 @@ function cardHTML(c) {
       ${c.doc?`<span title="Linked document">${icon('Docs',15)}</span>`:''}
       ${sender?`<span title="${esc(sender)}">${icon('mail',15)}${esc(sender.split('<')[0].slice(0,20))}</span>`:''}
     </div>${stampHTML(c)}</div>
-    ${days<=3?`<div class="near">${icon('history',14)}Auto-archives in ${days} day${days===1?'':'s'}</div>`:''}
+    ${days<=3?`<div class="near">${icon('history',14)}${archiveNotice(days,true)}</div>`:''}
   </article>`;
 }
 let dragged;
@@ -656,6 +733,7 @@ function board(el) {
     const i=+lane.dataset.lane;
     if($('.seeMore',lane))$('.seeMore',lane).onclick=()=>{folded.get(project.id)?.delete(i);go(0)};
     $('.fold',lane).onclick=()=>{
+      if($('#inlineCard input')?.value)return toast('Finish adding your card before folding columns.');
       const play=boardMotion();
       if(closed.has(i))closed.delete(i);
       else if(cols.length-closed.size>1)closed.add(i);
@@ -683,12 +761,20 @@ function board(el) {
       const play=boardMotion();
       const id=+dragged.dataset.id,next=$('.insert',lane)?.dataset.id;
       dragged=null;
+      const cards=project.cards;
+      const idx=cards.findIndex(c=>c.id===id);
+      if(idx<0){board(el);return}
+      const reorder=cards[idx].lane===i;
       commit(()=>{
-        const cards=project.cards;
-        const c=cards.splice(cards.findIndex(c=>c.id===id),1)[0];
-        transition(c,i);
-        cards.splice(next?cards.findIndex(c=>c.id===+next):closed.has(i)?0:cards.length,0,c);
-      }).then(ok=>{render();play();if(ok)toast('Moved to '+laneName(i).toUpperCase())});
+        const [c]=cards.splice(idx,1);
+        if(reorder)stamp(c,'Reordered');
+        else transition(c,i);
+        const to=next?cards.findIndex(c=>c.id===+next):-1;
+        cards.splice(to>=0?to:closed.has(i)?0:cards.length,0,c);
+      }).then(ok=>{
+        render();play();
+        if(ok)toast(reorder?'Card reordered':'Moved to '+laneName(i).toUpperCase());
+      });
     };
   });
   $$('.card',el).forEach(node=>{
@@ -697,8 +783,12 @@ function board(el) {
       if(e.target.closest('.pinBtn'))togglePin(id);
       else viewCard(project.cards.find(c=>c.id===id));
     };
-    node.onkeydown=e=>{if(e.key.toLowerCase()==='p'){e.stopPropagation();togglePin(id)}};
+    node.onkeydown=e=>{
+      if(e.defaultPrevented||e.isComposing||e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
+      if(e.key.toLowerCase()==='p'){e.preventDefault();togglePin(id)}
+    };
     node.ondragstart=e=>{
+      if($('#inlineCard input')?.value){e.preventDefault();return toast('Finish adding your card before moving cards.')}
       pins.hidden=false;dragged=node;e.dataTransfer.setData('text/plain',node.dataset.id);e.dataTransfer.effectAllowed='move';
       setTimeout(()=>node.classList.add('dragging'),0);
     };
@@ -717,7 +807,6 @@ function quickCard(){
   motion(form,[{opacity:0,translate:'0 -8px'},{opacity:1,translate:'0 0'}]);
   input.focus();
   $('#dismiss').onclick=()=>form.remove();
-  form.onkeydown=e=>{if(e.key==='Escape')form.remove()};
   form.onsubmit=e=>{
     e.preventDefault();
     save(()=>{
@@ -727,8 +816,12 @@ function quickCard(){
   };
   $('#details').onclick=()=>{
     const title=input.value;
-    form.remove();cardForm();
-    $('[name=title]',sheet).value=title;sheet.dirty=!!title;
+    if(busy)return toast('Still saving the previous change.');
+    // Temporarily exempt the title being transferred from the discard prompt.
+    input.value='';
+    if(!cardForm()){input.value=title;return}
+    $('[name=title]',sheet).value=title;
+    sheet.dirty=!!title;
   };
 }
 function drawCard(card){
@@ -759,7 +852,7 @@ function drawCard(card){
     <footer><button class="btn push" id="editCard" type="button">${icon('pencil',16)}Edit</button>
     ${isOpen(card)?'<button type="button" class="btn" id="park">Not now</button>':''}
     <button class="primary" id="finish" type="button">${card.lane===DONE?'Reopen card':card.lane===NOT_NOW?'Restore to MAYBE?':icon('check',17)+'Mark done'}</button></footer>
-    ${Number.isFinite(days)?`<div class="between idle"><span>Moves to NOT NOW after ${days} more inactive day${days===1?'':'s'}.</span><button class="link" id="bump" type="button">Keep active</button></div>`:''}
+    ${Number.isFinite(days)?`<div class="between idle"><span>${archiveNotice(days)}</span><button class="link" id="bump" type="button">Keep active</button></div>`:''}
     ${card.stamps?.length?`<details class="log"><summary>Stamp history · ${card.stamps.length}</summary>${card.stamps.slice().reverse().map(s=>`<div class="between"><span><b>${esc(s.event)}</b></span><time>${date(s.date,true)}</time></div>`).join('')}</details>`:''}`,
     null,'','','detail '+laneClass(card.lane));
   if(doc)$('#openDoc').onclick=()=>docForm(doc);
@@ -771,24 +864,27 @@ function drawCard(card){
   $('#finish').onclick=()=>move(isOpen(card)?DONE:MAYBE);
   if($('#park'))$('#park').onclick=()=>move(NOT_NOW);
   $('[name=where]').setAttribute('aria-label','Move card');
-  $('[name=where]').onchange=e=>move(+e.target.value);
+  $('[name=where]').onchange=async e=>{
+    const select=e.target;
+    if(!await move(+select.value))select.value=String(card.lane);
+  };
   if(scope)$('#related').onclick=()=>go(0,project,scope.id);
   $('#setMark').onclick=()=>$('#markOptions').hidden=!$('#markOptions').hidden;
-  async function updateCard(change,event){
+  async function updateCard(change,event,step){
     const y=scrollY;
     sheet.dirty=false;
     const ok=await commit(()=>{change();stamp(card,event)});
     if(!sheet.open)return render();
     paint('refresh',{y});
     if(ok)motion($('.detail .post'),[{opacity:0,scale:'1.38',rotate:'9deg'},{opacity:1,scale:'.96',offset:.75},{scale:'1',rotate:'0deg'}],250);
-    if(!ok)toast('Could not update the card. Reload and try again.');
+    if(step!==undefined)$$('.tasklist input')[step]?.focus({preventScroll:true});
   }
   $$('[data-mark]').forEach(b=>b.onclick=()=>{
     const mark=marks[+b.dataset.mark]||'';
     updateCard(()=>card.mark=mark,mark||'Stamp cleared');
   });
   if($('#bump'))$('#bump').onclick=()=>updateCard(()=>{},'Kept active');
-  $$('.tasklist input').forEach((box,i)=>box.onchange=()=>updateCard(()=>card.steps[i].done=box.checked,'Checklist updated'));
+  $$('.tasklist input').forEach((box,i)=>box.onchange=()=>updateCard(()=>card.steps[i].done=box.checked,'Checklist updated',i));
 }
 function stepHTML(s={}) {
   return `<div class="step"><input aria-label="Completed" type="checkbox" ${s.done?'checked':''}><input aria-label="Step" placeholder="Next step" value="${esc(s.text)}"><button type="button" aria-label="Remove step" class="icon">${icon('x',15)}</button></div>`;
@@ -816,13 +912,15 @@ function drawCardForm(card,mail,scope=scopeFilter) {
     values=>{
       const steps=$$('.step').map(el=>({text:$$('input',el)[1].value.trim(),done:$('input',el).checked})).filter(s=>s.text);
       save(()=>{
+        // New drafts are outside the undo graph. Each attempt owns its stamps.
+        const target=card||{...c,id:db.next++};
         if(scopeFilter!==values.scope)scopeFilter='';
-        if(!card){c.id=db.next++;project.cards.unshift(c)}
+        if(!card)project.cards.unshift(target);
         values.lane=card?+values.lane:MAYBE;
-        if(!card){stamp(c,'Filed');folded.get(project.id)?.delete(MAYBE)}
+        if(!card){stamp(target,'Filed');folded.get(project.id)?.delete(MAYBE)}
         else if(values.lane!==c.lane)transition(c,values.lane);
         else stamp(c,'Edited');
-        Object.assign(c,values,{title:values.title.trim(),steps,label:values.label.trim()});
+        Object.assign(target,values,{title:values.title.trim(),steps,label:values.label.trim()});
         if((filter&&c.label!==filter)||query){filter=query=''}
       },card?'Card saved':'Card created');
     },card?'Save changes':'Add to MAYBE?',card?removeButton():'','compose');
@@ -835,6 +933,7 @@ function drawCardForm(card,mail,scope=scopeFilter) {
 function expand(type,html){
   const el=$('#preview');
   el.hidden=!el.hidden&&el.dataset.type===type;
+  el.className='hint '+(type==='doc'?'richText':'prose');
   el.dataset.type=type;
   el.innerHTML=html;
 }
@@ -919,7 +1018,9 @@ function overview(el){
       <div class="row"><button id="saveChart" class="primary">Save update</button><button class="btn" id="cancelChart">Cancel</button></div>`;
     $('#cancelChart').onclick=back;
     $('#saveChart').onclick=async()=>{
-      const snapshot={date:iso(),...Writing.read($('#editarea')),hills:editHills};
+      let snapshot;
+      try{snapshot={date:iso(),...Writing.read($('#editarea')),hills:editHills}}
+      catch(error){toast(error.message);return}
       if(await commit(()=>{
         project.hills=editHills;
         for(const c of project.cards)if(c.scope&&!editHills.some(h=>h.id===c.scope))delete c.scope;
@@ -1052,7 +1153,7 @@ function drawCheck(c=project.checks.find(c=>c.date===iso())){
 // Legacy text is converted to the same block structure Trix writes.
 function markdown(s){
   const format=line=>esc(line).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\*([^*]+)\*/g,'<em>$1</em>');
-  const lines=s.split('\n'),out=[];
+  const lines=s.split(/\r?\n/),out=[];
   for(let i=0;i<lines.length;i++){
     const line=lines[i];
     if(/^#{1,3} /.test(line)){
@@ -1110,7 +1211,7 @@ function docs(el){
     $('.documents').innerHTML=visible.map(({item:d,kind})=>`<button class="panel doc">
       <span class="between">${docBadge(kind,d)}<small>${kind==='Emails'?'Email':kind==='Files'?(/\.pdf$/i.test(d.title)?'PDF':'File'):'Document'}</small></span>
       <h3>${esc(d.title)}</h3>
-      <p>${esc(kind==='Files'?bytes(d.size):kind==='Emails'?d.sender:d.body.replace(/[#*]/g,''))}</p>
+      <p>${esc(kind==='Files'?bytes(d.size):kind==='Emails'?d.sender:d.rich?.body?d.body:d.body.replace(/[#*]/g,''))}</p>
       <small>${kind==='Documents'?'Edited':kind==='Files'?'Uploaded':'Imported'} ${when(d.date).replace(/Today|Yesterday/g,m=>m.toLowerCase())}</small>
       </button>`).join('')||'<p class="empty">No '+(tab==='All'?'items':tab.toLowerCase())+' here yet.</p>';
     $$('.documents .doc').forEach((b,i)=>b.onclick=visible[i].open);
@@ -1156,7 +1257,6 @@ function drawEmail(m){
     ${linked.map(c=>`<button class="link mailcard" type="button">${icon('Board')}#${c.id} ${esc(c.title)}</button>`).join('')}
     ${other.length?`<details class="properties"><summary>Move email to another project</summary><div class="row filing">${select('destination','',other.map(p=>[p.id,p.name]),other[0].id)}<button type="button" class="btn" id="fileProject">Move</button></div></details>`:''}
     <footer>${removeButton()}<button class="primary" id="convert" type="button">Create card</button></footer>`);
-  sheet.onchange=()=>sheet.dirty=false;
   $('#convert').onclick=()=>cardForm(null,m);
   if(other.length)$('#fileProject').onclick=()=>{
     const dest=other.find(p=>p.id===$('[name=destination]').value);
@@ -1177,22 +1277,26 @@ function drawEmail(m){
 async function ingest(files,destination){
   if(!destination)return toast('Drop onto a project or open one first.');
   if(!files.length)return toast('No file received. Save the message in Outlook, then drop the saved .msg file.');
-  let count=0;
+  if(busy||sheet.open||editHills||$('#inlineCard input')?.value)return toast('Finish editing before importing files.');
+  let count=0,error='';
   try{
     main.inert=true;
     for(const file of files){
-      const ext=file.name.split('.').pop().toLowerCase();
-      const mail=['msg','eml'].includes(ext);
-      if(!file.size||file.size>25*1024*1024){toast('Choose a nonempty file up to 25 MB.');break}
-      const path=mail?'/import/'+ext+'/'+destination.id:'/upload/'+destination.id+'/'+encodeURIComponent(file.name);
-      if(!await commit(()=>{},path,file))break;
+      const ext=/\.(msg|eml)$/i.exec(file.name)?.[1].toLowerCase();
+      if(!file.size||file.size>25*1024*1024){
+        error='Choose a nonempty file up to 25 MiB.';
+        break;
+      }
+      const path=ext?'/import/'+ext+'/'+destination.id:'/upload/'+destination.id+'/'+encodeURIComponent(file.name);
+      if(!await commit(()=>{},{path,file,onError:reason=>{error=reason}}))break;
       count++;
     }
   }finally{main.inert=false}
-  if(count){
-    go(3,db.projects.find(p=>p.id===destination.id));
-    if(count===files.length)toast(count+(count===1?' item':' items')+' added to '+destination.name);
-  }
+  if(count)go(3,db.projects.find(p=>p.id===destination.id));
+  if(error){
+    const summary=count?count+' of '+files.length+' added. ':'';
+    toast(summary+'Stopped at '+files[count].name+'. '+error,9000);
+  }else if(count)toast(count+(count===1?' item':' items')+' added to '+destination.name);
 }
 $('#uploads').onchange=e=>{ingest([...e.target.files],project);e.target.value=''};
 const drop=$('#drop');
@@ -1205,8 +1309,17 @@ function clearDrop(){
   drop.hidden=true;
   $$('.fileTarget').forEach(el=>el.classList.remove('fileTarget'));
 }
+function externalDrop(e){
+  if(dragged||!e.dataTransfer)return false;
+  const transfer=e.dataTransfer;
+  if(transfer.files.length||transfer.types.includes('Files')||
+     Array.from(transfer.items||[]).some(item=>item.kind==='file'))return true;
+  // Outlook can expose only a virtual drag, with no Files type. Leave
+  // ordinary text drops in editors and inputs to their own handlers.
+  return !e.target.closest('input,textarea,[contenteditable],trix-editor')&&!sheet.open;
+}
 document.ondragover=e=>{
-  if(dragged||!e.dataTransfer.types.includes('Files'))return;
+  if(!externalDrop(e))return;
   e.preventDefault();
   const destination=dropProject(e);
   const ok=destination&&!editHills&&!sheet.open;
@@ -1221,9 +1334,11 @@ document.ondragover=e=>{
 };
 document.ondragleave=e=>{if(!e.relatedTarget)clearDrop()};
 document.ondrop=e=>{
-  if(!e.dataTransfer.types.includes('Files'))return;
+  if(!externalDrop(e))return;
   e.preventDefault();clearDrop();
-  if(sheet.open||editHills||busy)return toast('Finish editing before importing files.');
+  if(Array.from(e.dataTransfer.items||[]).some(item=>item.webkitGetAsEntry?.()?.isDirectory)){
+    return toast('Folders cannot be imported. Drop individual files instead.');
+  }
   ingest([...e.dataTransfer.files],dropProject(e));
 };
 const request=window.previewRequest || window.fetch.bind(window);

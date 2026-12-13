@@ -64,6 +64,8 @@ def verify(browser, url):
     click('.mailcard')
     page.go_back()
     trail('site/email/sam','#convert')
+    page.keyboard.press('Meta+Enter')
+    at('site/email/sam')
     click('#convert')
     trail('site/new-card','trix-editor')
     click('#cancel')
@@ -158,6 +160,234 @@ def verify(browser, url):
     print('Passed:',url)
 
 
+def verify_review(browser, url):
+    """Regression cases from REVIEW.md. Each distribution uses disposable data."""
+    page = browser.new_page(reduced_motion='reduce', viewport={'width': 1234, 'height': 660})
+    page.set_default_timeout(10000)
+    errors, dialogs, external = [], [], []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+
+    def respond(dialog):
+        if dialog.message.startswith('Permanently delete'):
+            dialog.accept()
+        else:
+            dialogs.append(dialog.message)
+            dialog.dismiss()
+
+    page.on('dialog', respond)
+    page.route('https://daymark-test.invalid/**', lambda route: (external.append(route.request.url), route.abort()))
+    loc = page.locator
+
+    def click(selector):
+        loc(selector).first.click()
+
+    def at(path):
+        expect(page).to_have_url(url + '#' + path)
+
+    def visit(path):
+        # A fresh document has no synthesized history for this bookmark.
+        page.goto('about:blank')
+        page.goto(url + '#' + path)
+        loc('#launcher').wait_for()
+        at(path)
+
+    visit('projects')
+    click('.tileDocs')
+    click('#create')
+    page.fill('[name=title]', 'Strike round trip')
+    click('trix-editor')
+    # Exercise Trix's beforeinput path without touching the system clipboard.
+    page.evaluate("""() => {
+        const clip = new DataTransfer();
+        clip.setData('text/plain', 'FirstLast');
+        clip.setData('text/html','<p>First<img src="https://daymark-test.invalid/disallowed.png"><del>Last</del></p>');
+        document.querySelector('trix-editor').dispatchEvent(new InputEvent('beforeinput',
+          {inputType:'insertFromPaste', dataTransfer:clip, bubbles:true, cancelable:true}));
+    }""")
+    expect(loc('trix-editor del')).to_have_text('Last')
+    expect(loc('trix-editor img')).to_have_count(0)
+    assert '\uFFFC' not in page.evaluate('Writing.read(sheet).body')
+    assert page.evaluate("Writing.clean('<s>S</s><strike>T</strike>')") == '<del>S</del><del>T</del>'
+    page.keyboard.press('Control+Enter')
+    at('site/docs')
+    click('.doc:has-text("Strike round trip")')
+    expect(loc('.readDoc del')).to_have_text('Last')
+    click('#editDoc')
+    expect(loc('trix-editor del')).to_have_text('Last')
+    click('footer .primary')
+    expect(loc('.readDoc del')).to_have_text('Last')
+    assert not external, external
+
+    click('#more')
+    expect(loc('#popup button').first).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(loc('#popup')).to_be_hidden()
+    expect(loc('#more')).to_be_focused()
+    click('#editDoc')
+    click('#delete')
+    at('site/docs')
+    page.go_back()
+    at('projects')
+
+    visit('site/card/20')
+    page.keyboard.press('Control+Enter')
+    at('site/card/20')
+    click('#setMark')
+    page.keyboard.press('Escape')
+    expect(loc('#markOptions')).to_be_hidden()
+    at('site/card/20')
+    page.keyboard.press('e')
+    at('site/edit-card/20')
+    expect(loc('input[name=title]')).to_have_value('Design homepage hero')
+    assert not page.evaluate('sheet.dirty')
+    click('#cancel')
+    at('site/card/20')
+    click('details.log summary')
+    click('.detail .pinBtn')
+    expect(loc('.detail .pinBtn')).to_have_attribute('aria-pressed','false')
+    assert page.evaluate('document.querySelector("details.log").open')
+    click('.detail .pinBtn')
+    expect(loc('.detail .pinBtn')).to_have_attribute('aria-pressed','true')
+    click('.tasklist input')
+    expect(loc('#tally')).to_contain_text('2 / 5')
+    expect(loc('.tasklist input').first).to_be_focused()
+    page.go_back()
+    at('site/board')
+    expect(loc('.focused .stack')).to_have_css('display','grid')
+    before = page.evaluate('db.pins')
+    loc('.cardOpen').first.focus()
+    page.keyboard.press('Control+p')
+    assert not page.evaluate('busy')
+    assert page.evaluate('db.pins') == before
+    click('#create')
+    page.fill('[name=quickTitle]', 'Unsaved quick capture')
+    click('.unpin')
+    expect(loc('.openPin')).to_have_count(1)
+    expect(loc('[name=quickTitle]')).to_have_value('Unsaved quick capture')
+    click('#details')
+    expect(loc('input[name=title]')).to_have_value('Unsaved quick capture')
+    click('footer .primary')
+    at('site/board')
+    expect(loc('.cardOpen').first).to_have_text('Unsaved quick capture')
+    click('#home')
+    click('.agendaCard')
+    click('#editCard')
+    click('#delete')
+    at('projects')
+
+    for slug in ['edit-scope/0', 'new-scope']:
+        visit('site/' + slug)
+        page.fill('input[name=name]', 'Changed '+slug)
+        click('footer .primary')
+        at('site/chart-update')
+        expect(loc('.scopeEditor')).to_contain_text('Changed '+slug)
+        click('#saveChart')
+        at('site/overview')
+        assert page.evaluate('name=>project.hills.some(h=>h.name===name)', 'Changed '+slug)
+    click('#editChart')
+    click('trix-editor')
+    page.keyboard.type('Will clear')
+    click('#addScope')
+    click('#cancel')
+    at('site/chart-update')
+    page.evaluate("document.querySelector('#editarea trix-editor').editor.loadHTML('')")
+    expect(loc('trix-editor')).to_have_text('')
+    page.keyboard.press('Escape')
+    at('site/overview')
+
+    visit('site/docs')
+    page.evaluate('''() => document.ondrop({target:document.body,preventDefault(){},
+        dataTransfer:{types:[],files:[],items:[]}})''')
+    expect(loc('#toast')).to_contain_text('Save the message in Outlook')
+    page.evaluate('''() => document.ondrop({target:document.body,preventDefault(){},
+        dataTransfer:{types:['Files'],files:[],items:[{webkitGetAsEntry:()=>({isDirectory:true})}]}})''')
+    expect(loc('#toast')).to_contain_text('Folders cannot be imported')
+    loc('#uploads').set_input_files([
+        dict(name='msg', mimeType='text/plain', buffer=b'extensionless'),
+        dict(name='empty.txt', mimeType='text/plain', buffer=b'')])
+    expect(loc('#toast')).to_be_visible()
+    expect(loc('#toast')).to_contain_text('1 of 2 added')
+    expect(loc('#toast')).to_contain_text('empty.txt')
+    expect(loc('.doc:has-text("msg")').first).to_contain_text('File')
+
+    visit('site/docs')
+    page.evaluate("""() => {
+      window.renders=0;
+      new MutationObserver(records=>{
+        for(const record of records)for(const node of record.addedNodes)
+          if(node.tagName==='CANVAS')window.renders++;
+      }).observe(document.body,{subtree:true,childList:true});
+    }""")
+    click('.doc:has-text("Homepage studies")')
+    expect(loc('.pdfStage canvas')).to_be_visible()
+    # Wait longer than the viewer's resize debounce to catch a redundant paint.
+    page.wait_for_timeout(300)
+    assert page.evaluate('window.renders') == 1
+    click('#pdfExpand')
+    page.go_back()
+    at('site/docs')
+    assert page.evaluate("getComputedStyle(document.body).overflow !== 'hidden'")
+    expect(loc('#pinToggle')).to_be_visible()
+    page.go_forward()
+    expect(loc('canvas')).to_be_visible()
+    stage = loc('.pdfStage').element_handle()
+    click('#pinToggle')
+    count = loc('.openPin').count()
+    click('.unpin')
+    expect(loc('.openPin')).to_have_count(count - 1)
+    if count > 1:
+        expect(loc('.openPin').first).to_be_visible()
+    assert stage.evaluate('el => el.isConnected')
+    assert not dialogs, dialogs
+    assert not errors, errors
+    page.close()
+    print('Review regressions passed:', url)
+
+
+def verify_failures(browser, url):
+    page = browser.new_page(reduced_motion='reduce')
+    page.set_default_timeout(10000)
+    loc = page.locator
+
+    def conflict():
+        page.route('**/state', lambda r: r.fulfill(status=409, json='Newer workspace version'), times=1)
+
+    page.goto(url+'#site/board')
+    loc('#filter').click()
+    page.fill('input[name=q]', 'review')
+    loc('footer .primary').click()
+    loc('#reset').wait_for()
+    page.keyboard.press('c')
+    page.fill('input[name=title]', 'Review retry')
+    conflict()
+    loc('footer .primary').click()
+    expect(loc('#toast')).to_have_text('Newer workspace version')
+    assert page.evaluate("query==='review'")
+    loc('footer .primary').click()
+    expect(page).to_have_url(url+'#site/board')
+    assert page.evaluate("project.cards[0].stamps.map(s=>s.event)") == ['Filed']
+    loc('.cardOpen').first.click()
+    conflict()
+    loc('[name=where]').select_option('3')
+    expect(loc('#toast')).to_have_text('Newer workspace version')
+    expect(loc('[name=where]')).to_have_value('0')
+    assert not page.evaluate('sheet.dirty')
+    page.route('**/state', lambda r: r.fulfill(
+        status=500, content_type='text/html', body='<h1>Bad response</h1>'), times=1)
+    loc('.pinBtn').last.click()
+    expect(loc('#toast')).to_contain_text('HTTP 500')
+    loc('button[data-go="3"]').click()
+    expect(page).to_have_url(url+'#site/docs')
+    page.route('**/pdf.mjs', lambda r: r.abort(), times=1)
+    loc('.doc:has-text("Homepage studies")').click()
+    expect(loc('.pdfNotice')).to_contain_text('Couldn’t preview')
+    page.go_back()
+    loc('.doc:has-text("Homepage studies")').click()
+    expect(loc('.pdfStage canvas')).to_be_visible()
+    page.close()
+    print('Failure recovery passed:', url)
+
+
 def main():
     with tempfile.TemporaryDirectory() as work, sync_playwright() as pw:
         browser = pw.chromium.launch(channel='chrome',headless=True)
@@ -167,7 +397,11 @@ def main():
         try:
             url = app.stdout.readline().strip().split()[-1] + '/'
             verify(browser, url)
-            verify(browser, (ROOT/'Daymark-preview.html').as_uri())
+            preview = (ROOT/'Daymark-preview.html').as_uri()
+            verify(browser, preview)
+            verify_review(browser, url)
+            verify_review(browser, preview)
+            verify_failures(browser, url)
         finally:
             app.terminate()
             app.wait(timeout=5)

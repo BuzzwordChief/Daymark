@@ -2,24 +2,33 @@
 // Load the renderer and its fonts only when a PDF is opened. Both distributions
 // include the worker and decoder assets, including for disconnected file:// use.
 const PDFPreview=(()=>{
-  let engine, resources;
+  // Share an in-flight load but let the next preview retry after failure.
+  function cached(loader){
+    let promise;
+    return ()=>promise??=loader().catch(error=>{promise=null;throw error});
+  }
   const bytes=encoded=>Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));
   const embedded=name=>document.getElementById('embedded-'+name);
   function script(name){
     const tag=embedded(name);
     return tag?URL.createObjectURL(new Blob([bytes(tag.textContent)],{type:'text/javascript'})):'/'+name;
   }
-  async function loadEngine(){
+  const engine=cached(async()=>{
     const lib=await import(script('pdf.mjs'));
     const worker=embedded('pdf.worker.mjs');
     lib.GlobalWorkerOptions.workerSrc=worker?'data:text/javascript;base64,'+worker.textContent:'/pdf.worker.mjs';
     return lib;
-  }
+  });
+  const resources=cached(async()=>{
+    const tag=embedded('pdf-assets.json');
+    if(tag)return JSON.parse(tag.textContent);
+    const response=await fetch('/pdf-assets.json');
+    if(!response.ok)throw Error('Could not load PDF resources');
+    return response.json();
+  });
   class LocalResources{
     async fetch({filename}){
-      const tag=embedded('pdf-assets.json');
-      resources??=tag?JSON.parse(tag.textContent):fetch('/pdf-assets.json').then(r=>r.json());
-      const files=await resources;
+      const files=await resources();
       if(!Object.hasOwn(files,filename))throw Error('Missing PDF resource');
       return bytes(files[filename]);
     }
@@ -45,10 +54,11 @@ const PDFPreview=(()=>{
     let task,pdf,rendering,resizeTimer,seq=0,stopped=false;
     const controller=new AbortController();
     const settings=view.extra;
-    let pageNumber=settings.pdfPage||1,zoom=settings.zoom||1;
+    let pageNumber=1,zoom=Math.min(3,Math.max(.5,Number(settings.zoom)||1));
+    let paintedWidth=0;
     const observer=new ResizeObserver(()=>{
       clearTimeout(resizeTimer);
-      if(pdf)resizeTimer=setTimeout(()=>paint(false),110);
+      if(pdf&&stage.clientWidth!==paintedWidth)resizeTimer=setTimeout(()=>paint(false),110);
     });
     sheet.addEventListener('close',()=>{
       stopped=true;seq++;
@@ -59,6 +69,8 @@ const PDFPreview=(()=>{
     },{once:true});
     function failed(error){
       if(stopped)return;
+      observer.disconnect();clearTimeout(resizeTimer);
+      stage.setAttribute('aria-busy','false');
       const note=document.createElement('p');
       note.className='pdfNotice';
       note.textContent=error.name==='PasswordException'?
@@ -80,15 +92,16 @@ const PDFPreview=(()=>{
       if(stopped||!pdf)return;
       const request=++seq;
       rendering?.cancel();
+      paintedWidth=stage.clientWidth;
       sync();
       stage.setAttribute('aria-busy','true');
       try{
         const page=await pdf.getPage(pageNumber);
         if(request!==seq)return;
         const original=page.getViewport({scale:1});
-        const width=Math.max(150,stage.clientWidth-36)*zoom;
+        const width=Math.max(150,paintedWidth-36)*zoom;
         const viewport=page.getViewport({scale:width/original.width});
-        const ratio=Math.min(devicePixelRatio||1,2.5,Math.sqrt(10000000/(width*viewport.height)),8192/viewport.height);
+        const ratio=Math.min(devicePixelRatio||1,2.5,Math.sqrt(10000000/(width*viewport.height)),8192/width,8192/viewport.height);
         const canvas=document.createElement('canvas');
         canvas.width=Math.ceil(width*ratio);
         canvas.height=Math.ceil(viewport.height*ratio);
@@ -123,7 +136,7 @@ const PDFPreview=(()=>{
     document.addEventListener('keydown',exit,{capture:true,signal:controller.signal});
     try{
       const [lib,response]=await Promise.all([
-        engine??=loadEngine(),fetch(entryURL('download',file.id),{signal:controller.signal})
+        engine(),fetch(entryURL('download',file.id),{signal:controller.signal})
       ]);
       if(!response.ok)throw Error('File unavailable');
       const data=await response.arrayBuffer();
@@ -132,6 +145,7 @@ const PDFPreview=(()=>{
         isEvalSupported:false,enableXfa:false,maxImageSize:32000000});
       pdf=await task.promise;
       if(stopped)return;
+      pageNumber=Math.min(pdf.numPages,Math.max(1,Math.trunc(settings.pdfPage)||1));
       tools.inert=false;
       const change=by=>{
         pageNumber=Math.min(pdf.numPages,Math.max(1,pageNumber+by));paint();
