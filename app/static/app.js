@@ -218,7 +218,7 @@ async function commit(change,{path='/state',file=null,keepBindings=false,onError
   try {
     change();
     autoArchive();
-    const res=await request(path,{method:'POST',headers:{'X-Daymark':'local','If-Match':rev},body:file||JSON.stringify(db)});
+    const res=await fetch(path,{method:'POST',headers:{'X-Daymark':'local','If-Match':rev},body:file||JSON.stringify(db)});
     if(!res.ok){
       const reason=await res.json().catch(()=>null);
       throw Error(typeof reason==='string'?reason:'Save failed (HTTP '+res.status+'). Try again.');
@@ -657,7 +657,6 @@ function cardHTML(c) {
       ${c.label?`<span class="category">${esc(c.label)}</span>`:''}
       ${markHTML(c.mark)}${pinButton(c)}</div>
     <h3><button class="cardOpen">${esc(c.title)}</button></h3>
-    ${c.cover?'<img draggable="false" class="cover" src="cover.svg" alt="Homepage sketch">':''}
     ${c.body?`<p>${esc(c.body)}</p>`:''}
     ${total?`<div class="tickline" title="${count} of ${total} steps complete">${icon('list',16)}
       <progress value="${count}" max="${total}"></progress>${count}/${total}</div>`:''}
@@ -841,7 +840,6 @@ function drawCard(card){
       <button class="link" id="setMark" type="button">${markHTML(card.mark)||icon('plus',15)+'Stamp'}</button>
     </div>
     <div id="markOptions" class="row" hidden>${[...marks,'Clear'].map((m,i)=>`<button type="button" data-mark="${i}">${markHTML(m)||'Clear'}</button>`).join('')}</div>
-    ${card.cover?'<img src="cover.svg" class="sketch" alt="Homepage sketch">':''}
     ${card.body?`<div class="richText">${Writing.html(card)}</div>`:''}
     ${total?`<section class="tasklist"><b>Checklist <span id="tally">${count()} / ${total}</span></b>
       ${card.steps.map(s=>`<label><input type="checkbox" ${s.done?'checked':''}><span>${esc(s.text)}</span></label>`).join('')}</section>`:''}
@@ -1173,7 +1171,7 @@ function linkMail(m,p){
   if(!m.projects.includes(p.id))m.projects.push(p.id);
 }
 const bytes=n=>n<1024?n+' bytes':n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';
-const entryURL=(type,id)=>window.previewURL?.(id)||'/'+type+'/'+id;
+const entryURL=(type,id)=>'/'+type+'/'+id;
 function library(p){
   const entries=[
     ...p.docs.map(item=>({item,kind:'Documents',open:()=>docForm(item,false,p)})),
@@ -1341,9 +1339,8 @@ document.ondrop=e=>{
   }
   ingest([...e.dataTransfer.files],dropProject(e));
 };
-const request=window.previewRequest || window.fetch.bind(window);
 async function start(){
-  const initial=await request('/state');
+  const initial=await fetch('/state');
   if(!initial.ok)throw Error('The local workspace could not be loaded.');
   load(await initial.json());
   loadRoute();

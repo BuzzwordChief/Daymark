@@ -1,5 +1,22 @@
+# Distribution and local archives
+/dist/
+/build/
+*.pyz
+*.tgz
+/Daymark-*.png
+/Daymark-preview.html
+
+# Local review notes
+/REVIEW.md
+/CONCEPT.md
+
+# Python and workstation files
 __pycache__/
-*.pyc
+*.py[cod]
+.venv/
+.DS_Store
+
+# Personal work data
 *.sqlite*
 *.db
 *.db-*

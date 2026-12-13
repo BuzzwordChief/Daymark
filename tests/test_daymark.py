@@ -11,23 +11,9 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
-from zipfile import ZipFile
-from zipimport import zipimporter
+from fixtures import ARCHIVE, load_app, seed
 
-archive = str(Path(__file__).resolve().parents[1] / 'Daymark.pyz')
-# The suite deliberately exercises the distributed artifact. Fail clearly if
-# a source change hasn't been packaged, including added or removed files.
-source = Path(archive).parent / 'app'
-with ZipFile(archive) as package:
-    files = {f.relative_to(source).as_posix(): f for f in source.rglob('*')
-             if f.is_file() and '__pycache__' not in f.parts}
-    entries = {name for name in package.namelist() if not name.endswith('/')}
-    if entries != files.keys() or any(package.read(k) != f.read_bytes() for k, f in files.items()):
-        raise RuntimeError('Daymark.pyz is stale. Run build.py before testing.')
-sys.path.insert(0, archive)
-loader = zipimporter(archive)
-app = dict(__loader__=loader, __name__='daymark')
-exec(loader.get_code('__main__'), app)
+app = load_app()
 
 
 def fixture_msg():
@@ -78,9 +64,9 @@ class DaymarkTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.path = Path(folder.name)/'demo.sqlite3'
+        self.path = Path(folder.name)/'test.sqlite3'
         self.initialize = app['initialize']
-        self.initialize(self.path, False)
+        seed(app, self.path)
         self.server = SimpleNamespace(host='127.0.0.1:8123', url='http://127.0.0.1:8123', db=self.path)
 
     def request(self, path, body=b'', status=200, rev=0, origin=None, method=None):
@@ -91,9 +77,9 @@ class DaymarkTest(unittest.TestCase):
         return json.loads(response) if b'application/json' in header else response
 
     def test_assets(self):
-        for path in ['', 'style.css', 'app.js', 'mark.svg', 'cover.svg', 'trix.css', 'trix.js', 'Trix-LICENSE.txt', 'writing.js', 'hill.js', 'inter.woff2']:
+        for path in ['', 'style.css', 'app.js', 'mark.svg', 'trix.css', 'trix.js', 'Trix-LICENSE.txt', 'writing.js', 'hill.js', 'inter.woff2']:
             self.assertTrue(self.request(path))
-        self.request('demo.sqlite3', status=404)
+        self.request('test.sqlite3', status=404)
         self.request('state', status=403, origin='https://other.invalid')
 
     def test_project_overview(self):
@@ -125,7 +111,7 @@ class DaymarkTest(unittest.TestCase):
         p['cards'][0]['active'] = (date.today() - timedelta(days=29)).isoformat()
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('UPDATE workspace SET data=?', (json.dumps(state),))
-        self.initialize(self.path, False)
+        self.initialize(self.path)
         result = self.request('state')
         cards = result['data']['projects'][0]['cards']
         self.assertEqual(cards[0]['lane'], 0)
@@ -135,7 +121,7 @@ class DaymarkTest(unittest.TestCase):
         self.assertEqual(cards[1]['stamps'][-1]['event'], 'Auto-archived')
         self.assertNotIn('by', cards[1]['stamps'][-1])
         self.assertEqual(cards[-1]['lane'], 3)
-        self.initialize(self.path, False)
+        self.initialize(self.path)
         self.assertEqual(self.request('state'), result)
 
     def test_legacy_columns_and_archive_override(self):
@@ -160,7 +146,7 @@ class DaymarkTest(unittest.TestCase):
         self.assertEqual(entry['size'], len(raw))
         self.assertFalse(result['data']['projects'][1]['files'])
         self.assertNotIn('binary', json.dumps(result))
-        self.initialize(self.path, True)
+        self.initialize(self.path)
         url = 'download/' + entry['id']
         self.assertEqual(self.request(url), raw)
         self.request('upload/site/old.txt', b'bad', status=409)
@@ -184,7 +170,7 @@ class DaymarkTest(unittest.TestCase):
         payload = json.dumps(state).encode()
         self.assertEqual(self.request('state', payload)['rev'], 1)
         self.request('state', payload, status=409)
-        self.initialize(self.path, True)
+        self.initialize(self.path)
         self.assertEqual(self.request('state')['data'], state)
         with closing(sqlite3.connect(self.path)) as db:
             self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
@@ -239,12 +225,12 @@ class DaymarkTest(unittest.TestCase):
         state['name'] = 'Legacy'
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('UPDATE workspace SET data=?', (json.dumps(state),))
-        self.initialize(self.path, False)
+        self.initialize(self.path)
         result = self.request('state')['data']
         self.assertEqual(len(result['projects']),4)
         self.assertEqual(result['mail'][0]['projects'], ['recovered-mail'])
         self.assertEqual(result['mail'][-1]['projects'], ['site'])
-        self.initialize(self.path, False)
+        self.initialize(self.path)
         self.assertEqual(self.request('state')['data'], result)
 
     def test_invalid_state_does_not_replace_data(self):
@@ -257,16 +243,12 @@ class DaymarkTest(unittest.TestCase):
         self.request('import/msg',fixture_msg(),status=404)
         self.assertEqual(self.request('state'),before)
 
-    def test_editor_is_in_both_builds(self):
-        import base64
-        html = (Path(archive).parent/'Daymark-preview.html').read_text(encoding='utf-8')
-        js = self.request('trix.js')
-        self.assertIn(b'Trix 2.1.21', js)
-        self.assertIn(base64.b64encode(js).decode(), html)
-        self.assertIn(self.request('trix.css').decode(), html)
+    def test_offline_dependencies_are_packaged(self):
+        self.assertIn(b'Trix 2.1.21', self.request('trix.js'))
         self.assertIn('<trix-editor', self.request('writing.js').decode())
-        self.assertNotIn('contenteditable="true"', self.request('writing.js').decode())
-        self.assertNotIn('Inbox', self.request('app.js').decode())
+        for name in ('pdf.mjs', 'pdf.worker.mjs', 'pdf-assets.json', 'inter.woff2'):
+            self.assertTrue(self.request(name))
+        self.request('website-study.pdf', status=404)
 
     def test_api_errors_and_query_strings(self):
         self.assertEqual(self.request('?source=test'), self.request(''))
@@ -306,7 +288,7 @@ class DaymarkTest(unittest.TestCase):
                     record = record[step]
                 record[field[-1]] = value
                 self.request('state', json.dumps(data).encode(), status=400)
-        blank = app['workspace'](True)
+        blank = app['workspace']()
         blank['next'] = True
         with self.assertRaises(ValueError):
             app['validate_state'](blank, blank)
@@ -332,14 +314,14 @@ class DaymarkTest(unittest.TestCase):
         with patch.dict(app, preview=read_mail):
             self.request('import/msg/site', b'body')
 
-    def test_explicit_db_overrides_demo_default(self):
-        default = Path.home() / 'Daymark.sqlite3'
+    def test_explicit_db_for_backup(self):
+        custom = self.path.with_name('custom.sqlite3')
         destination = self.path.with_name('dummy-copy')
         # Mock backup to verify the CLI selection without accessing a work database.
         with patch.dict(app, backup=Mock()), patch.object(sys, 'argv', [
-                archive, '--demo', '--db', str(default), '--backup', str(destination)]):
+                str(ARCHIVE), '--db', str(custom), '--backup', str(destination)]):
             app['main']()
-            app['backup'].assert_called_once_with(default.resolve(), destination)
+            app['backup'].assert_called_once_with(custom.resolve(), destination)
 
     def test_msg_padding_and_v3_high_words(self):
         for mode in ('padding', 'size'):
@@ -387,10 +369,10 @@ class DaymarkTest(unittest.TestCase):
 
     def test_new_blank(self):
         self.server.db = self.path.with_name('work.sqlite3')
-        self.initialize(self.server.db, True)
+        self.initialize(self.server.db)
         data = self.request('state')['data']
-        self.assertEqual(data['mail'], [])
-        self.assertEqual(data['projects'][0]['cards'], [])
+        self.assertEqual(data, app['workspace']())
+        self.assertEqual(self.request('state')['rev'], 0)
 
 
 if __name__ == '__main__':

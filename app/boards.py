@@ -1,8 +1,16 @@
 """Board defaults and reversible archiving. Lane numbers preserve older workspaces."""
 from datetime import date
-from sample import project as new_project
 
 MAYBE, DONE, NOT_NOW = 0, 3, -1
+
+
+def new_project(key, name):
+    return dict(id=key, name=name, cards=[], hills=[], docs=[], checks=[],
+                history=[], columns=[], archiveDays=30, files=[])
+
+
+def workspace():
+    return dict(pins=[], projects=[new_project('site', 'My project')], mail=[], next=1)
 
 
 def maintain(data, today=None):

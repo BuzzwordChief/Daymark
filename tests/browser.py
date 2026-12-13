@@ -1,4 +1,4 @@
-"""Optional end-to-end checks for the packaged server and file:// preview.
+"""Optional end-to-end checks for the packaged server.
 
 Run with Python 3.13, Playwright and Chrome. All writes use a disposable workspace.
 """
@@ -9,7 +9,7 @@ import tempfile
 
 from playwright.sync_api import sync_playwright, expect
 
-ROOT = Path(__file__).resolve().parents[1]
+from fixtures import ARCHIVE, load_app, seed
 
 
 def verify(browser, url):
@@ -31,7 +31,22 @@ def verify(browser, url):
 
     page.goto(url)
     trail('projects', '.projectTile')
-    click('.tileDocs')
+    click('.projectLink')
+    trail('site/overview','#editChart')
+    expect(page.locator('.lane.folded')).to_have_count(2)
+    page.evaluate('scrollTo(0, 200)')
+    before_scroll = page.evaluate('scrollY')
+    assert before_scroll > 0
+    click('.cardOpen')
+    trail('site/card/20', '#editCard')
+    page.go_back()
+    trail('site/overview','#editChart')
+    assert page.evaluate('scrollY') == before_scroll
+    page.go_forward()
+    trail('site/card/20', '#editCard')
+    page.go_back()
+    trail('site/overview','#editChart')
+    click('[data-go="3"]')
     click('[data-tab=Documents]')
     click('.doc:has-text("Website redesign brief")')
     trail('site/document/brief', '#editDoc')
@@ -73,8 +88,8 @@ def verify(browser, url):
     page.go_back()
     trail('site/docs/emails','[data-tab=Emails][aria-pressed=true]')
     click('[data-tab=Files]')
-    click('.doc:has-text("Homepage studies.pdf")')
-    trail('site/file/website-study','.pdfStage canvas')
+    click('.doc:has-text("Two pages.pdf")')
+    trail('site/file/test-pdf','.pdfStage canvas')
     expect(page.locator('#pdfCount')).to_have_text('1 / 2')
     click('[data-dir="1"]')
     expect(page.locator('#pdfCount')).to_have_text('2 / 2')
@@ -88,10 +103,10 @@ def verify(browser, url):
     page.go_back()
     trail('site/docs/files','[data-tab=Files][aria-pressed=true]')
     page.go_forward()
-    trail('site/file/website-study','.pdfStage canvas')
+    trail('site/file/test-pdf','.pdfStage canvas')
     expect(page.locator('#pdfCount')).to_have_text('2 / 2')
     page.reload()
-    trail('site/file/website-study','.pdfStage canvas')
+    trail('site/file/test-pdf','.pdfStage canvas')
     page.go_back()
     trail('site/docs/files','[data-tab=Files][aria-pressed=true]')
     click('[data-tab=All]')
@@ -113,6 +128,7 @@ def verify(browser, url):
     page.go_back()
     trail('site/overview','#editChart')
     click('#editChart')
+    expect(page.locator('#editarea trix-editor')).to_have_count(1)
     click('#addScope')
     trail('site/new-scope','[name=name]')
     click('#cancel')
@@ -122,6 +138,7 @@ def verify(browser, url):
     click('[data-go="2"]')
     click('#create')
     trail('site/check-in','trix-editor')
+    expect(page.locator('trix-editor')).to_have_count(3)
     page.go_back()
     trail('site/check-ins','#create')
     click('[data-go="0"]')
@@ -161,7 +178,7 @@ def verify(browser, url):
 
 
 def verify_review(browser, url):
-    """Regression cases from REVIEW.md. Each distribution uses disposable data."""
+    """Regression cases for editing, navigation, shortcuts and imports."""
     page = browser.new_page(reduced_motion='reduce', viewport={'width': 1234, 'height': 660})
     page.set_default_timeout(10000)
     errors, dialogs, external = [], [], []
@@ -318,7 +335,7 @@ def verify_review(browser, url):
           if(node.tagName==='CANVAS')window.renders++;
       }).observe(document.body,{subtree:true,childList:true});
     }""")
-    click('.doc:has-text("Homepage studies")')
+    click('.doc:has-text("Two pages")')
     expect(loc('.pdfStage canvas')).to_be_visible()
     # Wait longer than the viewer's resize debounce to catch a redundant paint.
     page.wait_for_timeout(300)
@@ -379,10 +396,10 @@ def verify_failures(browser, url):
     loc('button[data-go="3"]').click()
     expect(page).to_have_url(url+'#site/docs')
     page.route('**/pdf.mjs', lambda r: r.abort(), times=1)
-    loc('.doc:has-text("Homepage studies")').click()
+    loc('.doc:has-text("Two pages")').click()
     expect(loc('.pdfNotice')).to_contain_text('Couldn’t preview')
     page.go_back()
-    loc('.doc:has-text("Homepage studies")').click()
+    loc('.doc:has-text("Two pages")').click()
     expect(loc('.pdfStage canvas')).to_be_visible()
     page.close()
     print('Failure recovery passed:', url)
@@ -391,16 +408,14 @@ def verify_failures(browser, url):
 def main():
     with tempfile.TemporaryDirectory() as work, sync_playwright() as pw:
         browser = pw.chromium.launch(channel='chrome',headless=True)
-        app = subprocess.Popen([sys.executable, str(ROOT/'Daymark.pyz'), '--demo',
-                                '--db', str(Path(work)/'test.sqlite3'), '--no-browser'],
+        database = Path(work) / 'test.sqlite3'
+        seed(load_app(), database)
+        app = subprocess.Popen([sys.executable, str(ARCHIVE), '--db', str(database), '--no-browser'],
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         try:
             url = app.stdout.readline().strip().split()[-1] + '/'
             verify(browser, url)
-            preview = (ROOT/'Daymark-preview.html').as_uri()
-            verify(browser, preview)
             verify_review(browser, url)
-            verify_review(browser, preview)
             verify_failures(browser, url)
         finally:
             app.terminate()

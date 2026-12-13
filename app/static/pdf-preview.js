@@ -1,6 +1,5 @@
 'use strict';
-// Load the renderer and its fonts only when a PDF is opened. Both distributions
-// include the worker and decoder assets, including for disconnected file:// use.
+// Load the local renderer and font data only when opening a PDF.
 const PDFPreview=(()=>{
   // Share an in-flight load but let the next preview retry after failure.
   function cached(loader){
@@ -8,20 +7,12 @@ const PDFPreview=(()=>{
     return ()=>promise??=loader().catch(error=>{promise=null;throw error});
   }
   const bytes=encoded=>Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));
-  const embedded=name=>document.getElementById('embedded-'+name);
-  function script(name){
-    const tag=embedded(name);
-    return tag?URL.createObjectURL(new Blob([bytes(tag.textContent)],{type:'text/javascript'})):'/'+name;
-  }
   const engine=cached(async()=>{
-    const lib=await import(script('pdf.mjs'));
-    const worker=embedded('pdf.worker.mjs');
-    lib.GlobalWorkerOptions.workerSrc=worker?'data:text/javascript;base64,'+worker.textContent:'/pdf.worker.mjs';
+    const lib=await import('/pdf.mjs');
+    lib.GlobalWorkerOptions.workerSrc='/pdf.worker.mjs';
     return lib;
   });
   const resources=cached(async()=>{
-    const tag=embedded('pdf-assets.json');
-    if(tag)return JSON.parse(tag.textContent);
     const response=await fetch('/pdf-assets.json');
     if(!response.ok)throw Error('Could not load PDF resources');
     return response.json();

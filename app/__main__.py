@@ -1,6 +1,5 @@
 """Run Daymark from a directory or a .pyz using the Python standard library."""
 import argparse
-from functools import cache
 from contextlib import closing
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,9 +11,9 @@ import webbrowser
 from uuid import uuid4
 from urllib.parse import quote, unquote, urlsplit
 
-from boards import DONE, MAYBE, NOT_NOW, maintain
+from assets import CONTENT_TYPES, asset
+from boards import DONE, MAYBE, NOT_NOW, maintain, workspace
 from mailreader import preview
-from sample import workspace
 
 
 def backup(source, target):
@@ -111,29 +110,17 @@ def validate_state(data, previous):
         raise ValueError('Unknown message')
 
 
-def initialize(path, blank):
+def initialize(path):
     with closing(sqlite3.connect(path)) as db, db:
         db.execute('CREATE TABLE IF NOT EXISTS workspace(id INTEGER PRIMARY KEY, rev INTEGER, data TEXT)')
         db.execute('CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, ext TEXT, original BLOB)')
         db.execute('CREATE TABLE IF NOT EXISTS uploads(id TEXT PRIMARY KEY, filename TEXT, content BLOB)')
-        sample = b'' if blank else asset('website-study.pdf')
-        seed = workspace(blank, len(sample))
-        inserted = db.execute('INSERT OR IGNORE INTO workspace VALUES(1,0,?)', (encode_state(seed),))
-        if inserted.rowcount and sample:
-            info = seed['projects'][0]['files'][0]
-            db.execute('INSERT INTO uploads VALUES(?,?,?)', (info['id'], info['title'], sample))
+        db.execute('INSERT OR IGNORE INTO workspace VALUES(1,0,?)', (encode_state(workspace()),))
 
         old, = db.execute('SELECT data FROM workspace WHERE id=1').fetchone()
         current = encode_state(maintain(json.loads(old)))
         if current != old:
             db.execute('UPDATE workspace SET rev=rev+1,data=? WHERE id=1', (current,))
-
-
-@cache
-def asset(name):
-    if '__loader__' in globals() and hasattr(__loader__, 'archive'):
-        return __loader__.get_data('static/' + name)
-    return (Path(__file__).parent / 'static' / name).read_bytes()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -161,16 +148,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply('Invalid local request.', status=403)
         name = urlsplit(self.path).path[1:] or 'index.html'
-        types = {'navigation.js':'text/javascript','motion.js':'text/javascript',
-                 'pdf-preview.js':'text/javascript','pdf.mjs':'text/javascript',
-                 'pdf.worker.mjs':'text/javascript','pdf-assets.json':'application/json',
-                 'PDFjs-LICENSE.txt':'text/plain','writing.js': 'text/javascript', 'trix.js':'text/javascript','trix.css':'text/css',
-                 'index.html': 'text/html; charset=utf-8', 'style.css': 'text/css',
-                 'app.js': 'text/javascript', 'inter.woff2': 'font/woff2',
-                 'mark.svg': 'image/svg+xml', 'hill.js': 'text/javascript',
-                 'cover.svg': 'image/svg+xml', 'Inter-LICENSE.txt': 'text/plain', 'Trix-LICENSE.txt': 'text/plain'}
-        if name in types:
-            return self.reply(asset(name), types[name])
+        if name in CONTENT_TYPES:
+            return self.reply(asset(name), CONTENT_TYPES[name])
         with closing(sqlite3.connect(self.server.db)) as db:
             if name == 'state':
                 rev, data = db.execute('SELECT rev,data FROM workspace WHERE id=1').fetchone()
@@ -265,21 +244,16 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description='Daymark local workspace')
-    parser.add_argument('--db', type=Path)
+    parser.add_argument('--db', type=Path, default=Path.home() / 'Daymark.sqlite3')
     parser.add_argument('--port', type=int, default=0)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--blank', action='store_true', help='Start without examples (the default)')
-    mode.add_argument('--demo', action='store_true', help='Explore a separate sample database')
     parser.add_argument('--no-browser', action='store_true')
     parser.add_argument('--backup', type=Path, help='Write a consistent backup to a new file and exit')
     args = parser.parse_args()
-    if args.db is None:
-        args.db = Path.home() / ('Daymark-demo.sqlite3' if args.demo else 'Daymark.sqlite3')
     if args.backup:
         backup(args.db.resolve(), args.backup)
         print(f'Backup saved to {args.backup}')
         return
-    initialize(args.db, not args.demo)
+    initialize(args.db)
     with ThreadingHTTPServer(('127.0.0.1', args.port), Handler) as server:
         server.db = args.db
         server.host = f'127.0.0.1:{server.server_port}'

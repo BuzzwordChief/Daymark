@@ -42,15 +42,19 @@ jobs:
         env:
           COMMIT: ${{ matrix.sha }}
         run: |
+          if git ls-files --error-unmatch '*.pyz' >/dev/null 2>&1; then
+            echo "::error::Remove tracked .pyz files. The workflow publishes them as artifacts."
+            exit 1
+          fi
           python -B build.py
           python -B -m unittest discover -s tests
-          python -B Daymark.pyz --help
+          python -B dist/Daymark.pyz --help
 
           # Raw artifacts take their name from the file. Keep the push tip easy to run.
-          file=Daymark.pyz
+          file=dist/Daymark.pyz
           if [[ "$COMMIT" != "$GITHUB_SHA" ]]; then
-            file="Daymark-${COMMIT:0:12}.pyz"
-            mv Daymark.pyz "$file"
+            file="dist/Daymark-${COMMIT:0:12}.pyz"
+            mv dist/Daymark.pyz "$file"
           fi
           echo "file=$file" >> "$GITHUB_OUTPUT"
 
