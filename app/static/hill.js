@@ -5,8 +5,8 @@ const Hill = (() => {
   const cloud=`<path d="M1 22q4-8 13-7C16 1 36-2 42 13q10-2 13 7 11 0 11 5-30 2-65 0z" fill="#e1f3fc" stroke="none"/>
       <path d="M1 22q4-8 13-7C16 1 36-2 42 13q10-2 13 7 11 0 11 5-9 1-19 .6M3 25q12 1 25 0M36 29h5" fill="none" stroke="#688799" stroke-width="1.55"/>`;
   const sun=`<path d="M4 23C3 10 12 3 22 3c13 0 20 9 20 21S31 44 20 43 3 35 4 23Z" fill="#ffce46" stroke="#352d1d" stroke-width="2.1"/>
-    <path d="m22-4 .4-7M3 5l-5-6m-2 23-8-.6M41 3l5-6M49 21l8-2M11-2 9-6M-1 12l-4-1m39-13 2-5m10 17 4-2M-2 33l-6 3M43 40l6 3m-16 5 1 5" stroke="#352d1d" stroke-width="2"/>`;
-  const birds=`<path d="M0 10q6-1 10 4 1-7 9-9m14 19q5 0 8 4 3-6 8-7m1-19q5 0 7 3 2-4 6-5" fill="none" stroke="#414641" stroke-width="1.8"/>`;
+    <path d="m22-4 .4-7M3 5l-5-6m-2 23-8-.6M41 3l5-6M49 21l8-2M11-2 9-6M-1 12l-4-1m39-13 2-5m10 17 4-2M-2 33l-6 3M43 40l6 3m-16 5 1 5" stroke="var(--sun-ray, #352d1d)" stroke-width="2"/>`;
+  const birds=`<path d="M0 10q6-1 10 4 1-7 9-9m14 19q5 0 8 4 3-6 8-7m1-19q5 0 7 3 2-4 6-5" fill="none" stroke="var(--bird, #414641)" stroke-width="1.8"/>`;
   const pennant=`<path class="flag" d="M0 1q-2-26 0-44" fill="none" stroke="#252921" stroke-width="2.7"/>
     <path d="M0-41C11-48 18-34 34-41L26-30l7 6C15-18 15-31 0-23Z" stroke="#252921" stroke-width="2" fill="#ff704d"/>
     <path d="M20-32q0 4-2 6" fill="none" stroke="#bf452d" stroke-width="1.7"/>`;
@@ -44,7 +44,7 @@ const Hill = (() => {
     }).join('');
     return `<defs>
       <linearGradient id="meadow-${id}" x2="0" y2="1">
-        <stop stop-color="${high}"/><stop offset="1" stop-color="${low}"/>
+        <stop stop-color="var(--hill-high-${theme}, ${high})"/><stop offset="1" stop-color="var(--hill-low-${theme}, ${low})"/>
       </linearGradient>
       <pattern id="grain-${id}" width="43" height="37" patternUnits="userSpaceOnUse">
         <path d="M3 6l1-1m17 16h1m11-8h1m5 21h1M11 27h.5M23 2h.5" stroke="#4ea774" stroke-width="1.35" opacity=".21"/>
@@ -58,7 +58,7 @@ const Hill = (() => {
       ${details?grass+put(flowers,X(37),floor-14,.87)+put(flowers,X(62),floor-27,.66):''}
       <path d="M0 ${floor}H${w}" stroke="#c7cec4" stroke-width="1.4"/>
       <path d="M${w/2} ${top}V${floor}" stroke="#759e80" stroke-dasharray="4 5" stroke-width="1.6"/>
-      <polyline points="${line}" stroke="#254a31" stroke-width="${compact?2.1:2.9}"/>
+      <polyline points="${line}" stroke="var(--hill-edge, #254a31)" stroke-width="${compact?2.1:2.9}"/>
       ${put(pennant,w/2,top,compact||w<500 ? .8 : 1)}
     </g>`;
   }
@@ -90,7 +90,7 @@ const Hill = (() => {
         <circle cx="${x}" cy="${y+.8}" r="11.6" fill="#17291e" opacity=".25"/>
         <circle cx="${x}" cy="${y}" r="10.6" stroke="white" stroke-width="2.6"/>
         ${ty<0?`<text x="${x}" y="${y+4}" text-anchor="middle" fill="white" font-size="11" font-weight="800">${i+1}</text>`:
-        `<text x="${tx}" y="${ty}" fill="${ink}" font-size="${size}" font-weight="650" stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke" text-anchor="${anchor}">${esc(scope.name)}</text>`}
+        `<text x="${tx}" y="${ty}" fill="var(--ink, ${ink})" font-size="${size}" font-weight="650" stroke="var(--surface, white)" stroke-width="5" stroke-linejoin="round" paint-order="stroke" text-anchor="${anchor}">${esc(scope.name)}</text>`}
       </g>`;
     }).join('');
   }

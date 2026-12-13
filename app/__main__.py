@@ -12,7 +12,7 @@ from uuid import uuid4
 from urllib.parse import quote, unquote, urlsplit
 
 from assets import CONTENT_TYPES, asset
-from boards import DONE, MAYBE, NOT_NOW, maintain, workspace
+from boards import DONE, MAYBE, NOT_NOW, maintain, workspace, validate_checkins
 from mailreader import preview
 
 
@@ -56,6 +56,9 @@ def validate_state(data, previous):
                     or not label(h['name'])):
                 raise ValueError('Invalid hill scope')
 
+    if data.get('theme', 'system') not in ('system', 'dark', 'light'):
+        raise ValueError('Invalid theme')
+    validate_checkins(data)
     projects = data['projects']
     if not isinstance(projects, list) or not projects or not isinstance(data['mail'], list):
         raise ValueError('Bad workspace')
@@ -69,6 +72,7 @@ def validate_state(data, previous):
     existing_mail = {m['id'] for m in previous['mail']}
     card_ids = set()
     for p in projects:
+        validate_checkins(p)
         if not label(p['name']):
             raise ValueError('Missing project name')
         for field in ('cards', 'docs', 'history', 'hills', 'checks'):
@@ -101,6 +105,11 @@ def validate_state(data, previous):
                     or type(c['lane']) is not int or c['lane'] not in lanes
                     or not isinstance(c.get('body', ''), str) or not isinstance(c['steps'], list)):
                 raise ValueError('Invalid card')
+            if not isinstance(c.get('golden', False), bool):
+                raise ValueError('Invalid priority')
+            for step in c['steps']:
+                if not label(step['text']) or type(step['done']) is not bool:
+                    raise ValueError('Invalid checklist step')
             card_ids.add(c['id'])
             if 'active' in c:
                 date.fromisoformat(c['active'])
@@ -134,9 +143,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Referrer-Policy', 'same-origin')
         self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
         self.send_header('X-Content-Type-Options', 'nosniff')
-        self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; object-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        pdf = mime == 'application/pdf'
+        policy = ("frame-ancestors 'self'; base-uri 'none'; form-action 'none'; script-src 'none'"
+                  if pdf else "default-src 'self'; object-src 'none'; img-src 'self' data:; "
+                  "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header('Content-Security-Policy', policy)
         if filename:
-            self.send_header('Content-Disposition', "attachment; filename*=UTF-8''" + quote(filename, safe=''))
+            disposition = 'inline' if pdf else 'attachment'
+            self.send_header('Content-Disposition', disposition + "; filename*=UTF-8''" + quote(filename, safe=''))
         self.end_headers()
         self.wfile.write(body)
 
@@ -154,10 +168,16 @@ class Handler(BaseHTTPRequestHandler):
             if name == 'state':
                 rev, data = db.execute('SELECT rev,data FROM workspace WHERE id=1').fetchone()
                 return self.reply(dict(rev=rev, data=json.loads(data)))
-            if name.startswith('download/'):
-                row = db.execute('SELECT filename,content FROM uploads WHERE id=?', (name[9:],)).fetchone()
+            if name.startswith(('download/', 'preview/')):
+                action, key = name.split('/', 1)
+                row = db.execute('SELECT filename,content FROM uploads WHERE id=?', (key,)).fetchone()
                 if row:
-                    return self.reply(row[1], 'application/octet-stream', filename=row[0])
+                    filename, content = row
+                    if action == 'preview':
+                        if not filename.lower().endswith('.pdf') or b'%PDF-' not in content[:1024]:
+                            return self.reply('No PDF preview available.', status=415)
+                        return self.reply(content, 'application/pdf', filename=filename)
+                    return self.reply(content, 'application/octet-stream', filename=filename)
             if name.startswith('original/'):
                 row = db.execute('SELECT ext,original FROM messages WHERE id=?', (name[9:],)).fetchone()
                 if row:

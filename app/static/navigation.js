@@ -2,15 +2,16 @@
 // Each history entry describes one screen. Store IDs and layout here, never
 // closures, message bodies, editor HTML or file bytes. Re-read records on Back.
 // Preserve page numbers in existing browser histories.
-const slugs={0:'board',1:'overview',2:'check-ins',3:'docs',5:'my-day',6:'projects'};
-const pages={0:'Board',1:'Overview',2:'Check-ins',3:'Docs',5:'My day',6:'All projects'};
+const slugs={0:'board',1:'overview',2:'check-ins',3:'docs',4:'global-check-ins',5:'my-day',6:'projects'};
+const pages={0:'Board',1:'Overview',2:'Check-ins',3:'Docs',4:'Global check-ins',5:'My day',6:'All projects'};
 let afterReturn='',view=null, docsTab='All', entryNumber=0, restoring=false, chartNote=null;
 const chartViews=new Set(['chart-update','edit-scope','new-scope']);
 const tabNames=['All','Documents','Emails','Files'];
 const defaultPage={
   card:0,'edit-card':0,'new-card':0,filter:0,settings:0,column:0,'new-column':0,
   history:1,scope:1,'chart-update':1,'new-scope':1,'edit-scope':1,rename:1,
-  'check-in':2,document:3,'edit-document':3,'new-document':3,email:3,file:3,
+  'global-check-in':4,'global-answer':4,'global-schedule':4,'global-new-schedule':4,
+  'check-in':2,answer:2,schedule:2,'new-schedule':2,document:3,'edit-document':3,'new-document':3,email:3,file:3,
   'new-project':6,shortcuts:6
 };
 const fixedLabels={
@@ -105,7 +106,8 @@ function selectDocsTab(tab){
 }
 function openView(kind,id=null,extra={},p=project){
   const sameProject=page<4&&p.id===project.id;
-  const base=sameProject||kind==='shortcuts'||kind==='new-project'?page:defaultPage[kind];
+  const contextual=sameProject||kind==='shortcuts'||kind==='new-project';
+  const base=kind.startsWith('global-')?4:contextual?page:defaultPage[kind];
   return visit(base,p,{kind,id,extra});
 }
 function back(){
@@ -192,9 +194,9 @@ function drawView(){
     case 'new-document':drawDocument();break;
     case 'email':return existing(db.mail.filter(m=>m.projects.includes(project.id)),drawEmail);
     case 'file':return existing(project.files,drawFile);
-    case 'check-in':
-      if(id!=null)return existing(project.checks,drawCheck);
-      drawCheck();break;
+    case 'global-check-in':case 'global-answer':case 'global-schedule':case 'global-new-schedule':
+    case 'check-in':case 'answer':case 'schedule':case 'new-schedule':
+      return Checkins.draw(kind,id);
     case 'rename':drawProjectForm(false);break;
     case 'new-project':drawProjectForm(true);break;
     case 'settings':drawSettings();break;
@@ -221,7 +223,7 @@ function cardForm(card,mail,scope=scopeFilter){
 function docForm(doc,edit=false,p=project){openView(doc?edit?'edit-document':'document':'new-document',doc?.id,{},p)}
 function filePage(f,p=project){openView('file',f.id,{},p)}
 function mailForm(m,p=project){openView('email',m.id,{},p)}
-function checkForm(c=project.checks.find(c=>c.date===iso()),p=project){openView('check-in',c?.id,{},p)}
+function checkForm(c,p=project){Checkins.open(p,c)}
 function projectForm(create){openView(create?'new-project':'rename')}
 function boardSettings(){openView('settings')}
 function columnForm(col){openView(col?'column':'new-column',col?.id)}

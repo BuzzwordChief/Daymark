@@ -4,19 +4,55 @@ from datetime import date
 MAYBE, DONE, NOT_NOW = 0, 3, -1
 
 
+def default_schedule(global_scope=False):
+    return dict(id='default', title='Daily check-in' if global_scope else 'Project check-in',
+                cadence='weekdays' if global_scope else 'manual', weekday=1, monthDay=1,
+                start=date.today().isoformat(),
+                questions=['What’s your focus today?', 'What moved forward?', 'Where are you stuck?'])
+
+
 def new_project(key, name):
     return dict(id=key, name=name, cards=[], hills=[], docs=[], checks=[],
-                history=[], columns=[], archiveDays=30, files=[])
+                schedules=[default_schedule()], history=[], columns=[], archiveDays=30, files=[])
 
 
 def workspace():
-    return dict(pins=[], projects=[new_project('site', 'My project')], mail=[], next=1)
+    return dict(pins=[], projects=[new_project('site', 'My project')], mail=[], next=1,
+                checks=[], schedules=[default_schedule(True)], theme='system')
+
+
+def validate_checkins(owner):
+    schedules = owner.get('schedules', [])
+    if not isinstance(schedules, list) or not isinstance(owner.get('checks', []), list):
+        raise ValueError('Invalid check-in collections')
+    seen = set()
+    for schedule in schedules:
+        if (not isinstance(schedule['id'], str) or not schedule['id'] or schedule['id'] in seen
+                or not schedule['title'].strip()
+                or schedule['cadence'] not in ('manual', 'daily', 'weekdays', 'weekly', 'monthly', 'paused')
+                or type(schedule['weekday']) is not int or not 0 <= schedule['weekday'] <= 6
+                or type(schedule['monthDay']) is not int or not 1 <= schedule['monthDay'] <= 31):
+            raise ValueError('Invalid check-in schedule')
+        seen.add(schedule['id'])
+        if schedule.get('start'):
+            date.fromisoformat(schedule['start'])
+        questions = schedule['questions']
+        if not isinstance(questions, list) or not questions or not all(q.strip() for q in questions):
+            raise ValueError('Missing check-in questions')
+    for entry in owner.get('checks', []):
+        date.fromisoformat(entry['date'])
+        if 'questions' in entry and (not isinstance(entry['questions'], list)
+                                     or not all(isinstance(q, str) for q in entry['questions'])):
+            raise ValueError('Invalid check-in questions')
 
 
 def maintain(data, today=None):
     today = today or date.today()
     stamp = today.isoformat()
     data.pop('name', None)
+    data.setdefault('checks', [])
+    data.setdefault('schedules', [default_schedule(True)])
+    data.setdefault('theme', 'system')
     card_ids = {c['id'] for p in data['projects'] for c in p['cards']}
     data['pins'] = list(dict.fromkeys(i for i in data.get('pins', []) if i in card_ids))
     # Keep every previously unassigned message. Never guess its intended project.
@@ -40,6 +76,7 @@ def maintain(data, today=None):
         message.update(projects=sorted(ids))
         message.pop('filed', None)
     for project in data['projects']:
+        project.setdefault('schedules', [default_schedule()])
         cards = project['cards']
         if 'columns' not in project:
             # Empty legacy columns carry no user work. Preserve every occupied stage.
@@ -51,10 +88,11 @@ def maintain(data, today=None):
         project.setdefault('files', [])
         days = project.setdefault('archiveDays', 30)
         for card in cards:
+            if card.get('mark') == 'Priority':
+                card.setdefault('golden', True)
             # Give old cards a fresh grace period. Do not invent a filing date.
             card.setdefault('active', stamp)
             if days and card['lane'] not in (NOT_NOW, DONE):
                 if (today - date.fromisoformat(card['active'])).days >= days:
                     card.update(lane=NOT_NOW, archived=stamp, active=stamp, automatic=True)
-                    card.setdefault('stamps', []).append(dict(event='Auto-archived', date=stamp))
     return data

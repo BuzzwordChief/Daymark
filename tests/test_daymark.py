@@ -118,8 +118,7 @@ class DaymarkTest(unittest.TestCase):
         self.assertEqual(cards[1]['lane'], -1)
         self.assertTrue(cards[1]['automatic'])
         self.assertEqual(cards[1]['active'], cards[1]['archived'])
-        self.assertEqual(cards[1]['stamps'][-1]['event'], 'Auto-archived')
-        self.assertNotIn('by', cards[1]['stamps'][-1])
+        self.assertEqual(cards[1]['stamps'], p['cards'][1]['stamps'])
         self.assertEqual(cards[-1]['lane'], 3)
         self.initialize(self.path)
         self.assertEqual(self.request('state'), result)
@@ -246,9 +245,61 @@ class DaymarkTest(unittest.TestCase):
     def test_offline_dependencies_are_packaged(self):
         self.assertIn(b'Trix 2.1.21', self.request('trix.js'))
         self.assertIn('<trix-editor', self.request('writing.js').decode())
-        for name in ('pdf.mjs', 'pdf.worker.mjs', 'pdf-assets.json', 'inter.woff2'):
+        for name in ('inter.woff2', 'theme.css', 'references.js', 'checklist.js', 'checkins.js'):
             self.assertTrue(self.request(name))
-        self.request('website-study.pdf', status=404)
+        self.request('pdf.mjs', status=404)
+
+    def test_native_pdf_response(self):
+        def headers(path):
+            req = Request(path, b'', 0, self.server.url)
+            app['Handler'](req, ('127.0.0.1', 123), self.server)
+            return bytes(req.output).split(b'\r\n\r\n', 1)[0]
+        self.assertIn(b'Content-Type: application/pdf',headers('preview/test-pdf'))
+        self.assertIn(b'Content-Disposition: inline;',headers('preview/test-pdf'))
+        self.assertIn(b'Content-Disposition: attachment;',headers('download/test-pdf'))
+        self.assertEqual(self.request('preview/test-pdf'),self.request('download/test-pdf'))
+        response = self.request('upload/site/broken.pdf',b'No PDF')
+        key = response['data']['projects'][0]['files'][0]['id']
+        self.request('preview/'+key,status=415)
+        self.assertEqual(self.request('download/'+key),b'No PDF')
+
+    def test_existing_workspace_upgrade(self):
+        state = self.request('state')['data']
+        for field in ('theme', 'checks', 'schedules'):
+            del state[field]
+        for project in state['projects']:
+            del project['schedules']
+        state['projects'][0]['cards'][0]['mark'] = 'Priority'
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('UPDATE workspace SET data=?', (json.dumps(state),))
+        self.initialize(self.path)
+        result = self.request('state')
+        saved = result['data']
+        self.assertTrue(saved['projects'][0]['cards'][0]['golden'])
+        self.assertEqual(saved['projects'][0]['checks'],state['projects'][0]['checks'])
+        self.assertEqual(saved['checks'], [])
+        self.assertEqual(saved['schedules'][0]['cadence'],'weekdays')
+        self.assertEqual(saved['projects'][0]['schedules'][0]['cadence'],'manual')
+        saved['projects'][0]['cards'][0]['golden'] = False
+        saved['theme'] = 'dark'
+        updated = self.request('state',json.dumps(saved).encode(),rev=result['rev'])
+        self.initialize(self.path)
+        self.assertEqual(self.request('state'),updated)
+        self.assertFalse(updated['data']['projects'][0]['cards'][0]['golden'])
+
+    def test_invalid_schedule_or_theme(self):
+        before = self.request('state')
+        for field, value in [('cadence','whenever'),('monthDay',32),('weekday',True),
+                             ('weekday',7),('questions',[]),('questions',[' '])]:
+            for owner in ('global','project'):
+                with self.subTest(field=field,owner=owner):
+                    state = copy.deepcopy(before['data'])
+                    target = state if owner=='global' else state['projects'][0]
+                    target['schedules'][0][field] = value
+                    self.request('state',json.dumps(state).encode(),status=400)
+        state = dict(before['data'],theme='unknown')
+        self.request('state',json.dumps(state).encode(),status=400)
+        self.assertEqual(self.request('state'),before)
 
     def test_api_errors_and_query_strings(self):
         self.assertEqual(self.request('?source=test'), self.request(''))

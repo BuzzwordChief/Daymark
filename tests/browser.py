@@ -89,24 +89,15 @@ def verify(browser, url):
     trail('site/docs/emails','[data-tab=Emails][aria-pressed=true]')
     click('[data-tab=Files]')
     click('.doc:has-text("Two pages.pdf")')
-    trail('site/file/test-pdf','.pdfStage canvas')
-    expect(page.locator('#pdfCount')).to_have_text('1 / 2')
-    click('[data-dir="1"]')
-    expect(page.locator('#pdfCount')).to_have_text('2 / 2')
-    expect(page.locator('.pdfStage')).to_have_attribute('aria-busy','false')
-    click('[data-zoom="1"]')
-    expect(page.locator('#pdfFit')).to_have_text('125%')
-    click('#pdfExpand')
-    expect(page.locator('#pdfExpand')).to_have_attribute('aria-pressed','true')
-    page.keyboard.press('Escape')
-    expect(page.locator('#pdfExpand')).to_have_attribute('aria-pressed','false')
+    trail('site/file/test-pdf','iframe.nativePDF')
+    expect(page.locator('.nativePDF')).to_have_attribute('src','/preview/test-pdf')
+    expect(page.locator('.nativeActions a')).to_have_attribute('target','_blank')
     page.go_back()
     trail('site/docs/files','[data-tab=Files][aria-pressed=true]')
     page.go_forward()
-    trail('site/file/test-pdf','.pdfStage canvas')
-    expect(page.locator('#pdfCount')).to_have_text('2 / 2')
+    trail('site/file/test-pdf','iframe.nativePDF')
     page.reload()
-    trail('site/file/test-pdf','.pdfStage canvas')
+    trail('site/file/test-pdf','iframe.nativePDF')
     page.go_back()
     trail('site/docs/files','[data-tab=Files][aria-pressed=true]')
     click('[data-tab=All]')
@@ -152,7 +143,7 @@ def verify(browser, url):
     page.fill('input[name=q]', 'homepage')
     click('footer .primary')
     click('.cardOpen')
-    assert 'ME' not in page.locator('.post').inner_text()
+    expect(page.locator('.post, .stampInk, #setMark')).to_have_count(0)
     page.go_back()
     trail('site/board','#reset')
     expect(page.locator('#reset')).to_contain_text('homepage')
@@ -249,9 +240,10 @@ def verify_review(browser, url):
     visit('site/card/20')
     page.keyboard.press('Control+Enter')
     at('site/card/20')
-    click('#setMark')
-    page.keyboard.press('Escape')
-    expect(loc('#markOptions')).to_be_hidden()
+    click('.detail .goldBtn')
+    expect(loc('.detail .goldBtn')).to_have_attribute('aria-pressed', 'true')
+    page.keyboard.press('g')
+    expect(loc('.detail .goldBtn')).to_have_attribute('aria-pressed', 'false')
     at('site/card/20')
     page.keyboard.press('e')
     at('site/edit-card/20')
@@ -259,10 +251,10 @@ def verify_review(browser, url):
     assert not page.evaluate('sheet.dirty')
     click('#cancel')
     at('site/card/20')
-    click('details.log summary')
+    card_title = loc('.subject').element_handle()
     click('.detail .pinBtn')
     expect(loc('.detail .pinBtn')).to_have_attribute('aria-pressed','false')
-    assert page.evaluate('document.querySelector("details.log").open')
+    assert card_title.evaluate('el => el.isConnected')
     click('.detail .pinBtn')
     expect(loc('.detail .pinBtn')).to_have_attribute('aria-pressed','true')
     click('.tasklist input')
@@ -287,7 +279,7 @@ def verify_review(browser, url):
     at('site/board')
     expect(loc('.cardOpen').first).to_have_text('Unsaved quick capture')
     click('#home')
-    click('.agendaCard')
+    click('.agendaRow:has-text("Design homepage hero")')
     click('#editCard')
     click('#delete')
     at('projects')
@@ -328,26 +320,13 @@ def verify_review(browser, url):
     expect(loc('.doc:has-text("msg")').first).to_contain_text('File')
 
     visit('site/docs')
-    page.evaluate("""() => {
-      window.renders=0;
-      new MutationObserver(records=>{
-        for(const record of records)for(const node of record.addedNodes)
-          if(node.tagName==='CANVAS')window.renders++;
-      }).observe(document.body,{subtree:true,childList:true});
-    }""")
     click('.doc:has-text("Two pages")')
-    expect(loc('.pdfStage canvas')).to_be_visible()
-    # Wait longer than the viewer's resize debounce to catch a redundant paint.
-    page.wait_for_timeout(300)
-    assert page.evaluate('window.renders') == 1
-    click('#pdfExpand')
+    expect(loc('iframe.nativePDF')).to_be_visible()
     page.go_back()
     at('site/docs')
-    assert page.evaluate("getComputedStyle(document.body).overflow !== 'hidden'")
     expect(loc('#pinToggle')).to_be_visible()
     page.go_forward()
-    expect(loc('canvas')).to_be_visible()
-    stage = loc('.pdfStage').element_handle()
+    stage = loc('.nativePDF').element_handle()
     click('#pinToggle')
     count = loc('.openPin').count()
     click('.unpin')
@@ -382,7 +361,8 @@ def verify_failures(browser, url):
     assert page.evaluate("query==='review'")
     loc('footer .primary').click()
     expect(page).to_have_url(url+'#site/board')
-    assert page.evaluate("project.cards[0].stamps.map(s=>s.event)") == ['Filed']
+    assert page.evaluate("project.cards.filter(c=>c.title==='Review retry').length") == 1
+    assert page.evaluate("!project.cards[0].stamps")
     loc('.cardOpen').first.click()
     conflict()
     loc('[name=where]').select_option('3')
@@ -395,31 +375,164 @@ def verify_failures(browser, url):
     expect(loc('#toast')).to_contain_text('HTTP 500')
     loc('button[data-go="3"]').click()
     expect(page).to_have_url(url+'#site/docs')
-    page.route('**/pdf.mjs', lambda r: r.abort(), times=1)
     loc('.doc:has-text("Two pages")').click()
-    expect(loc('.pdfNotice')).to_contain_text('Couldn’t preview')
-    page.go_back()
-    loc('.doc:has-text("Two pages")').click()
-    expect(loc('.pdfStage canvas')).to_be_visible()
+    expect(loc('iframe.nativePDF')).to_be_visible()
+    expect(loc('a[download]')).to_have_attribute('href','/download/test-pdf')
     page.close()
     print('Failure recovery passed:', url)
 
 
-def main():
-    with tempfile.TemporaryDirectory() as work, sync_playwright() as pw:
-        browser = pw.chromium.launch(channel='chrome',headless=True)
+def verify_personal(browser, url):
+    """Check editing, navigation and persistence against a fresh database."""
+    page = browser.new_page(viewport={'width': 1360, 'height': 850}, color_scheme='light')
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.set_default_timeout(6000)
+    loc = page.locator
+
+    def click(selector):
+        loc(selector).first.click()
+
+    def at(route):
+        expect(page).to_have_url(url + '#' + route)
+
+    def saved_click(selector):
+        with page.expect_response(lambda r: r.url.endswith('/state') and r.request.method=='POST') as response:
+            click(selector)
+        assert response.value.ok
+
+    def mention(prefix):
+        page.keyboard.type(prefix)
+        expect(loc('#references')).to_be_visible()
+        page.keyboard.press('Enter')
+        expect(loc('#references')).to_be_hidden()
+
+    page.goto(url)
+    expect(loc('.week')).to_be_in_viewport()
+    assert loc('.week').bounding_box()['y'] < loc('.projectTile').first.bounding_box()['y']
+    saved_click('#theme')
+    page.reload()
+    expect(loc('html')).to_have_attribute('data-theme','dark')
+    click('.tileBoard')
+    saved_click('.card[data-id="24"] .goldBtn')
+    expect(loc('.card').first).to_have_attribute('data-id','24')
+    expect(loc('.card').first).to_have_class('card golden')
+    page.reload()
+    expect(loc('.card').first).to_have_attribute('data-id','24')
+    click('.cardOpen')
+    saved_click('.goldBtn')
+    expect(loc('.goldBtn')).to_have_attribute('aria-pressed','false')
+    page.go_back()
+    expect(loc('.card').first).to_have_attribute('data-id','20')
+    click('.cardOpen')
+    click('#editCard')
+    click('#step')
+    page.keyboard.type('First new task')
+    page.keyboard.press('Enter')
+    at('site/edit-card/20')
+    page.keyboard.type('Second new task')
+    page.keyboard.press('Alt+ArrowUp')
+    expect(loc('.step input[type=text]').nth(5)).to_have_value('Second new task')
+    handles = loc('#steps .grip')
+    handles.nth(6).drag_to(handles.first)
+    expect(loc('.step input[type=text]').first).to_have_value('First new task')
+    saved_click('footer .primary')
+    at('site/card/20')
+    expect(loc('#taskRows .step').first).to_contain_text('First new task')
+    expect(loc('#taskRows input').nth(1)).to_be_checked()
+    loc('#taskRows .grip').nth(1).press('ArrowUp')
+    expect(loc('#taskRows input').first).to_be_checked()
+    page.reload()
+    expect(loc('#taskRows input').first).to_be_checked()
+    expect(loc('#taskRows .step').nth(1)).to_contain_text('First new task')
+
+    click('[data-go="2"]')
+    click('.configure')
+    loc('select[name=cadence]').select_option('weekly')
+    loc('select[name=weekday]').select_option('5')
+    loc('#questions input').first.fill('What did we learn?')
+    saved_click('footer .primary')
+    expect(loc('.routineList')).to_contain_text('Every Friday')
+    expect(loc('.entry')).to_contain_text('What’s your focus today?')
+    click('#home')
+    click('#global')
+    at('global-check-ins')
+    click('#newSchedule')
+    page.fill('input[name=title]', 'Workspace notes')
+    loc('select[name=cadence]').select_option('daily')
+    page.fill('#questions input','Which projects matter today?')
+    saved_click('footer .primary')
+    click('.routine:has-text("Workspace notes") .answer')
+    click('trix-editor')
+    page.keyboard.type('Work on ')
+    mention('@App')
+    page.keyboard.type('then ')
+    mention('#20')
+    saved_click('footer .primary')
+    at('global-check-ins')
+    page.reload()
+    expect(loc('.entry a[href="#app/overview"]')).to_have_text('@App')
+    expect(loc('.entry a[href="#site/card/20"]')).to_contain_text('Design homepage hero')
+    click('.editCheck')
+    expect(loc('trix-editor a')).to_have_count(2)
+    saved_click('footer .primary')
+    click('.entry a[href="#site/card/20"]')
+    at('site/card/20')
+    page.go_back()
+    at('global-check-ins')
+    click('.entry a[href="#app/overview"]')
+    at('app/overview')
+    click('[data-go="2"]')
+    expect(loc('.routineList')).to_contain_text('Anytime')
+    expect(loc('.entry')).to_have_count(0)
+    click('#home')
+    click('.projectLink')
+    click('[data-go="2"]')
+    expect(loc('.routineList')).to_contain_text('Every Friday')
+    expect(loc('.entry')).to_have_count(1)
+    assert page.evaluate("""() => {
+      const current=(cadence,day,checks=[])=>Checkins.state({checks},
+        {id:'x',cadence,monthDay:31,weekday:1},day);
+      return current('monthly','2028-02-29').due==='2028-02-29'
+        && current('monthly','2027-02-28').next==='2027-03-31'
+        && current('weekly','2026-12-13').due==='2026-12-07'
+        && current('weekdays','2026-12-11').next==='2026-12-14'
+        && !current('daily','2026-12-13',[{scheduleId:'x',date:'2026-12-13'}]).due
+        && !current('paused','2026-12-13').due;
+    }""")
+    saved_click('#theme')
+    expect(loc('html')).to_have_attribute('data-theme','light')
+    page.set_viewport_size({'width':390,'height':844})
+    click('#home')
+    expect(loc('.week')).to_be_in_viewport()
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    assert not errors, errors
+    page.close()
+    print('Golden cards, checklist ordering, references, schedules and themes passed:', url)
+
+
+def run_checks(browser, *checks):
+    with tempfile.TemporaryDirectory() as work:
         database = Path(work) / 'test.sqlite3'
         seed(load_app(), database)
         app = subprocess.Popen([sys.executable, str(ARCHIVE), '--db', str(database), '--no-browser'],
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         try:
             url = app.stdout.readline().strip().split()[-1] + '/'
-            verify(browser, url)
-            verify_review(browser, url)
-            verify_failures(browser, url)
+            for check in checks:
+                check(browser, url)
         finally:
             app.terminate()
             app.wait(timeout=5)
+
+
+def main():
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel='chrome',headless=True)
+        try:
+            run_checks(browser, verify_personal)
+            run_checks(browser, verify, verify_review, verify_failures)
+        finally:
             browser.close()
 
 

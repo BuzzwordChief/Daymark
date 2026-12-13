@@ -3,6 +3,9 @@ const $ = (s, el=document) => el.querySelector(s);
 const $$ = (s, el=document) => [...el.querySelectorAll(s)];
 const sheet = $('#pageSheet'), pop = $('#popup'), main = $('main');
 const shape = {
+  ticket:'<path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zM15 5v2m0 4v2m0 4v2"/><path d="m9 8 1.1 2.4 2.6.4-1.9 1.8.4 2.5L9 14l-2.2 1.1.4-2.5-1.9-1.8 2.6-.4Z" fill="currentColor" stroke="none"/>',
+  moon:'<path d="M20.9 13A9 9 0 0 1 11 3a9 9 0 1 0 9.9 10Z"/>',
+
   download:'<path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/>',
   Board:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18M15 3v18"/>',
   'Hill chart':'<path d="M2 19c4 0 5-14 10-14s6 14 10 14M12 9v1m0 3v1m0 3v2"/>',
@@ -53,7 +56,7 @@ const laneOptions=p=>columns(p).map(c=>[c.id,c.name.toUpperCase()]);
 const laneName=(id,p=project)=>columns(p).find(c=>c.id===id)?.name||'Maybe?';
 const laneClass=id=>columns(project).find(c=>c.id===id)?.color||'todo';
 const laneIcon=id=>id===NOT_NOW?'history':id===DONE?'done':id===MAYBE?'todo':'doing';
-const marks=['Priority','Blocked','Approved','Idea'];
+
 const folded=new Map();
 let filteredView=null;
 const dayCount=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000);
@@ -65,19 +68,13 @@ function archiveNotice(days,short=false){
   const unit=days===1?'day':'days';
   return short?`Auto-archives in ${days} ${unit}`:`Moves to NOT NOW after ${days} more inactive ${unit}.`;
 }
-function stamp(c,event){
-  c.active=iso();
-  (c.stamps??=[]).push({event,date:iso()});
-}
+function touch(c){c.active=iso()}
 function transition(c,lane,automatic=false){
-  const was=c.lane;
   c.lane=lane;
   c.completed=lane===DONE?iso():'';
   c.archived=lane===NOT_NOW?iso():'';
   c.automatic=automatic;
-  const event=lane===DONE?'Done':lane===NOT_NOW?(automatic?'Auto-archived':'Not now'):
-    was===DONE?'Reopened':was===NOT_NOW?'Restored':lane===was?'Reordered':'Moved to '+laneName(lane);
-  stamp(c,event);
+  touch(c);
 }
 function autoArchive(){
   for(const p of db.projects){
@@ -88,23 +85,32 @@ function expireIdle(){
   if(!db||busy||!jump.hidden||sheet.open||editHills||dragged||$('#inlineCard'))return;
   if(db.projects.some(p=>p.cards.some(c=>remaining(c,p)<=0)))save(()=>{},'Inactive cards moved to NOT NOW');
 }
-function markHTML(mark){
-  const style=marks.indexOf(mark);
-  return style<0?'':`<strong class="stampInk ink${style}">${mark}</strong>`;
+function goldButton(card){
+  const label=card.golden?'Remove Golden Ticket':'Make a Golden Ticket';
+  return `<button type="button" class="goldBtn" aria-pressed="${!!card.golden}" aria-label="${label}" title="${label} (G)">${icon('ticket',19)}</button>`;
 }
-function stampHTML(c){
-  const latest=c.stamps?.at(-1);
-  if(!latest)return '';
-
-  const event=latest.event.startsWith('Moved to')?'Moved':latest.event==='Checklist updated'?'Updated':latest.event;
-  return `<span class="post" title="${esc(latest.event)} · ${date(latest.date,true)}">
-    <span>${esc(event)}<small>${date(latest.date)}</small></span></span>`;
+async function toggleGold(id){
+  if(busy||editHills||$('#inlineCard input')?.value)return toast('Finish editing before changing priority.');
+  const card=project.cards.find(c=>c.id===id);
+  if(!card)return;
+  const play=boardMotion();
+  const state=snapshot();
+  const ok=await commit(()=>{card.golden=!card.golden;touch(card)});
+  if(!ok)return;
+  paint('refresh',state);
+  play();
+  const selector=view?'.detail .goldBtn':'.card[data-id="'+id+'"] .goldBtn';
+  const btn=$(selector);
+  btn?.focus({preventScroll:true});
+  if(card.golden)btn?.scrollIntoView({block:'nearest'});
+  motion(btn,[{rotate:'-16deg',scale:1.55},{rotate:'7deg',scale:1.08,offset:.7},{rotate:'0deg',scale:1}],330);
+  toast(card.golden?'Golden Ticket added':'Golden Ticket removed');
 }
 function drawSettings(){
   const days=project.archiveDays;
   pageForm('Board settings',`
     <div class="rule"><h3>Auto-archive</h3>
-      <p>Move inactive cards to NOT NOW after this many days. Edits, checklist changes, stamps and moves restart the clock.</p>
+      <p>Move inactive cards to NOT NOW after this many days. Edits, checklist changes, priority changes and moves restart the clock.</p>
       ${field('days','Days without activity',days,'type="number" min="0" max="3650" required')}
       <p id="affected"></p></div>
     <div class="rule"><h3>Columns</h3>
@@ -266,7 +272,7 @@ function projectStatus(p){
   const n=states.indexOf(p.status);
   return `<span class="status state-${n}"><i></i>${states[n]||'Set status'}</span>`;
 }
-const checkTitle=()=>project.checks.some(c=>c.date===iso())?'Edit today’s check-in':'Check in';
+const checkTitle=()=>project.schedules.some(s=>s.cadence!=='paused')?'Check in':'Check-ins';
 function render(){
   closeMenu();
   chartObserver?.disconnect();
@@ -275,8 +281,10 @@ function render(){
   $('header').innerHTML=`<div class="topbar">
     <button class="logo" data-go="6" title="All projects"><img src="mark.svg" width="43" alt="">Daymark</button>
     <button id="launcher" aria-expanded="false" aria-controls="jump">${icon('search',19)}<span>Jump to…</span><kbd>J</kbd></button>
-    <div class="tools">${page===6?`<button id="newproject" class="primary">${icon('plus',17)}New project</button>`:`<button class="btn" id="home">${icon('projects',18)}All projects</button>`}
+    <div class="tools"><button id="theme" class="round" type="button"></button>${page===6?`<button id="newproject" class="primary">${icon('plus',17)}New project</button>`:`<button class="btn" id="home">${icon('projects',18)}All projects</button>`}
     </div></div>`;
+  applyTheme();
+  $('#theme').onclick=switchTheme;
   $('#launcher').onclick=toggleJump;
   if(page===6)$('#newproject').onclick=()=>projectForm(true);
   else $('#home').onclick=()=>go(6);
@@ -286,7 +294,7 @@ function render(){
     <h1>${esc(project.name)}</h1>
     <button id="more" class="round" title="Project options" aria-label="Project options">${icon('more',20)}</button>
     <nav aria-label="Project">${[1,0,2,3].map(i=>`<button data-go="${i}">${toolIcon(i)}${pages[i]}</button>`).join('')}</nav>
-  </div><div class="content"></div>`:`<div class="personalhead"><h1>${pages[page]}</h1></div><div class="content"></div>`;
+  </div><div class="content"></div>`:`${page===6&&!view?'':`<div class="personalhead"><h1>${pages[page]}</h1></div>`}<div class="content"></div>`;
   if(page<4){
     $('#more').onclick=e=>menu(e.currentTarget,[
       ['Board settings',boardSettings,'settings'],
@@ -300,14 +308,76 @@ function render(){
     b.onclick=()=>go(+b.dataset.go);
   });
   if(!view||view.kind==='chart-update'){
-    const screens={0:board,1:overview,2:checks,3:docs,5:myDay,6:projects};
+    const screens={0:board,1:overview,2:Checkins.renderPage,3:docs,4:Checkins.renderPage,5:myDay,6:projects};
     screens[page]($('.content'));
   }
   drawPins();
 }
+const systemDark=matchMedia('(prefers-color-scheme: dark)');
+function applyTheme(){
+  const dark=db.theme==='dark'||(db.theme==='system'&&systemDark.matches);
+  document.documentElement.dataset.theme=dark?'dark':'light';
+  const button=$('#theme');
+  if(button){
+    button.innerHTML=icon(dark?'sun':'moon',20);
+    button.title='Switch to '+(dark?'light':'dark')+' mode';
+    button.setAttribute('aria-label',button.title);
+  }
+}
+systemDark.addEventListener('change',()=>{if(db)applyTheme()});
+async function switchTheme(){
+  if(busy)return;
+  const theme=document.documentElement.dataset.theme==='dark'?'light':'dark';
+  const saving=commit(()=>db.theme=theme,{keepBindings:true});
+  applyTheme();
+  if(!await saving)applyTheme();
+}
+function upcoming(single){
+  const owners=single?[single]:[db,...db.projects];
+  const rows=[];
+  for(const p of owners){
+    for(const c of p.cards||[]){
+      if(isOpen(c)&&c.due&&c.due<=iso(6))rows.push({
+        day:c.due,title:c.title,subtitle:p.name,gold:c.golden,
+        open:()=>viewCard(c,p)
+      });
+    }
+    for(const s of p.schedules){
+      const {due,next}=Checkins.state(p,s);
+      const day=due||next;
+      if(day&&day<=iso(6))rows.push({
+        day,title:s.title,subtitle:p===db?'Global check-in':p.name+' · Check-in',
+        check:true,open:()=>due?Checkins.open(p,null,s):go(p===db?4:2,p===db?project:p)
+      });
+    }
+  }
+  return rows.sort((a,b)=>a.day.localeCompare(b.day)||Number(!!b.gold)-Number(!!a.gold)||Number(!!b.check)-Number(!!a.check));
+}
+function agendaHTML(rows){
+  return rows.map(({day,title,subtitle,gold,check},i)=>`
+    <button class="agendaRow ${gold?'agendaGold':''}" data-row="${i}">
+      <span class="agendaDate ${day<=iso()?'now':''}">${day<iso()?'Overdue':when(day)}</span>
+      <span class="agendaText"><b>${esc(title)}</b><small>${esc(subtitle)}${day<iso()?' · '+date(day):''}</small></span>
+      ${gold?icon('ticket',19):check?toolIcon(2,19):icon('lean',15)}
+    </button>`).join('');
+}
+function bindAgenda(el,rows){
+  $$('.agendaRow',el).forEach(b=>b.onclick=rows[+b.dataset.row].open);
+}
+function agendaPreview(rows){
+  if(!rows.length)return '';
+  const row=rows[0];
+  return `<details class="nextUp"><summary>${icon('date',17)}<b>Coming up</b>
+    <span>${when(row.day)} · ${esc(row.title)}</span>${rows.length>1?`<em>+${rows.length-1}</em>`:''}${icon('down',16)}</summary>
+    ${agendaHTML(rows)}</details>`;
+}
 function projects(el){
-  const due=allCards().filter(({c})=>isOpen(c)&&c.due&&c.due<=iso(6)).sort((a,b)=>a.c.due.localeCompare(b.c.due));
-  el.innerHTML=`<div class="projects">${db.projects.map(p=>{
+  const rows=upcoming();
+  el.innerHTML=`<section class="projectArea">
+    <div class="between homeHead"><h1>All projects</h1>
+      <button id="global" class="link">${toolIcon(2,20)}Global check-ins${icon('lean',15)}</button>
+    </div>
+    <div class="projects">${db.projects.map(p=>{
     const completed=p.cards.filter(c=>c.lane===DONE).length,open=p.cards.filter(isOpen).length, docs=library(p).length;
     return `<article class="projectTile" data-project="${esc(p.id)}">
       <button class="projectLink">
@@ -319,23 +389,25 @@ function projects(el){
       <button class="tileDocs">${toolIcon(3,17)}${docs} ${docs===1?'doc':'docs'}</button></div>
     </article>`;
   }).join('')}</div>
-  <div class="week">
+  </section>
+  <aside class="week">
     <div class="between"><h2>${icon('sun',23)}Coming up</h2><button class="link" id="day">My day ${icon('arrow',17)}</button></div>
-    ${due.slice(0,6).map(({p,c})=>`<div class="agendaRow">
-      <button class="agendaDate ${c.due<=iso()?'now':''}" data-id="${c.id}">${when(c.due)}</button>
-      <button class="agendaCard" data-id="${c.id}">${icon(laneIcon(c.lane),18)}${esc(c.title)}</button>
-      <button class="agendaProject" data-id="${c.id}">${esc(p.name)}</button></div>`).join('')||'<p class="empty">No cards due in the next seven days.</p>'}
-  </div>`;
+    <div class="agendaList">${agendaHTML(rows)||'<p class="empty">No cards or check-ins due this week.</p>'}</div>
+    ${rows.length>2?'<button id="expandAgenda" class="link" aria-expanded="false">See all '+rows.length+' items</button>':''}
+  </aside>`;
+  $('#global').onclick=()=>go(4);
+  if($('#expandAgenda'))$('#expandAgenda').onclick=e=>{
+    const expanded=$('.agendaList').classList.toggle('showAll');
+    e.target.textContent=expanded?'Show less':'See all '+rows.length+' items';
+    e.target.setAttribute('aria-expanded',String(expanded));
+  };
   $$('.projectTile').forEach((el,i)=>{
     const p=db.projects[i];
     $('.projectLink',el).onclick=()=>go(1,p);
     $('.tileBoard',el).onclick=()=>go(0,p);
     $('.tileDocs',el).onclick=()=>go(3,p);
   });
-  $$('.agendaRow button').forEach(b=>b.onclick=()=>{
-    const {p,c}=due.find(x=>x.c.id===+b.dataset.id);
-    if(b.classList.contains('agendaProject'))go(1,p);else viewCard(c,p);
-  });
+  bindAgenda(el,rows);
   $('#day').onclick=()=>go(5);
 }
 function miniChart(p){
@@ -345,10 +417,12 @@ function miniChart(p){
 function myDay(el){
   const active=db.projects.flatMap(p=>p.cards.map(c=>({p,c}))).filter(({c})=>isOpen(c));
   const due=active.filter(({c})=>c.due&&c.due<=iso()).sort((a,b)=>a.c.due.localeCompare(b.c.due));
+  const checkups=upcoming().filter(row=>row.check);
   const later=active.filter(item=>item.c.lane!==MAYBE&&!due.includes(item));
   const waiting=active.filter(item=>item.c.lane===MAYBE&&!due.includes(item));
   const list=(name,items)=>`<h2>${name}</h2>${items.map(({p,c})=>`<button class="daily single" data-n="${c.id}">${icon(laneIcon(c.lane))}<span>${esc(c.title)}<small>${esc(p.name)}</small></span><time>${c.due?when(c.due):''}</time></button>`).join('')||'<p class="empty">Nothing here today.</p>'}`;
-  el.innerHTML=`<div class="reading diary"><p>${date(iso(),true)}</p>${list('Due today or earlier',due)}${later.length?list('In progress',later):''}${list('Maybe?',waiting)}</div>`;
+  el.innerHTML=`<div class="reading diary"><p>${date(iso(),true)}</p>${checkups.length?'<h2>Check-ins this week</h2>'+agendaHTML(checkups):''}${list('Due today or earlier',due)}${later.length?list('In progress',later):''}${list('Maybe?',waiting)}</div>`;
+  bindAgenda(el,checkups);
   $$('.daily').forEach(b=>b.onclick=()=>{
     const {p,c}=active.find(({c})=>c.id===+b.dataset.n);
     viewCard(c,p);
@@ -411,6 +485,7 @@ function toggleJump(){
     const items=[];
     const add=(group,title,kind,run,hint='',extra='')=>items.push({group,title,kind,run,hint,extra});
     add('Go to','All projects','projects',()=>go(6),'Home');
+    add('Go to','Global check-ins','Check-ins',()=>go(4));
     add('Go to','My day','sun',()=>go(5),'Due & open cards');
     for(const p of db.projects)add('Projects',p.name,'projects',()=>go(1,p),p.status||'Overview');
     if(page<4){
@@ -424,14 +499,17 @@ function toggleJump(){
     add('Actions','Keyboard shortcuts','help',showKeys,'?');
     for(const id of db.pins){
       const pair=findCard(id);
-      if(pair)add('Pinned',pair.c.title,'pin',()=>viewCard(pair.c,pair.p),pair.p.name,['#'+id,pair.c.body,pair.c.label,pair.c.mark].join(' '));
+      if(pair)add('Pinned',pair.c.title,'pin',()=>viewCard(pair.c,pair.p),pair.p.name,['#'+id,pair.c.body,pair.c.label,pair.c.golden?'golden ticket':''].join(' '));
     }
     const q=input.value.trim().toLowerCase();
     if(q){
       for(const p of db.projects){
-        for(const c of p.cards)if(!db.pins.includes(c.id))add('Cards',c.title,'Board',()=>viewCard(c,p),p.name,[c.body,'#'+c.id,c.label,c.mark].join(' '));
+        for(const c of p.cards)if(!db.pins.includes(c.id))add('Cards',c.title,'Board',()=>viewCard(c,p),p.name,[c.body,'#'+c.id,c.label,c.golden?'golden ticket':''].join(' '));
         for(const {item,kind,open} of library(p))add('Docs & files',item.title,kind==='Emails'?'mail':'Docs',()=>open(),p.name,[item.body,item.sender].join(' '));
-        for(const c of p.checks)add('Check-ins',date(c.date,true),'Check-ins',()=>checkForm(c,p),p.name,[c.focus,c.wins,c.blockers].join(' '));
+        for(const c of p.checks)add('Check-ins',c.title||date(c.date,true),'Check-ins',()=>checkForm(c,p),p.name,Checkins.summary(c));
+      }
+      for(const c of db.checks){
+        add('Global check-ins',c.title||date(c.date,true),'Check-ins',()=>Checkins.open(db,c),'Global',Checkins.summary(c));
       }
     }
     const terms=q.split(/\s+/);
@@ -550,8 +628,6 @@ document.addEventListener('keydown',e=>{
     if(!jump.hidden){closeJump();$('#launcher').focus();return}
     if(!pop.hidden)return closeMenu(true);
     if(!drop.hidden)return clearDrop();
-    const marks=$('#markOptions');
-    if(marks&&!marks.hidden){marks.hidden=true;$('#setMark').focus();return}
     const inline=$('#inlineCard');
     if(inline){inline.remove();$('#create')?.focus();return}
     if(sheet.open||view?.kind==='chart-update')cancelSheet();
@@ -572,6 +648,7 @@ document.addEventListener('keydown',e=>{
   }
   if(e.ctrlKey||e.metaKey||e.repeat)return;
   if(view?.kind==='card'){
+    if(key==='g'){e.preventDefault();toggleGold(Number(view.id))}
     if(key==='p')togglePin(Number(view.id));
     if(key==='d'&&$('#park'))$('#finish').click();
     if(key==='e'){e.preventDefault();$('#editCard').click()}
@@ -580,6 +657,7 @@ document.addEventListener('keydown',e=>{
 });
 function closeSheet(){
   if(!sheet.open)return;
+  References.close();
   sheet.open=false;
   sheet.hidden=true;
   sheet.className='';
@@ -611,6 +689,13 @@ function pageForm(title, content, submit, action='Save', extra='', cls='') {
     ${content}
     ${submit?`<footer>${extra}<button type="submit" class="primary">${action}</button><button class="btn" type="button" id="cancel">Cancel</button></footer>`:''}</form>`;
   const form=$('form',sheet);
+  const writer=$('.writer',sheet);
+  if(writer)writer.insertAdjacentHTML('beforebegin','<div class="refHint">Mention a project with <kbd>@</kbd> or a card with <kbd>#</kbd></div>');
+  form.onkeydown=e=>{
+    if(e.key==='Enter'&&e.target.matches('input[name=title]')&&writer&&!e.ctrlKey&&!e.metaKey&&!e.isComposing){
+      e.preventDefault();$('trix-editor',writer).focus();
+    }
+  };
   form.onsubmit=e=>{
     e.preventDefault();
     if(!submit||busy)return;
@@ -652,18 +737,18 @@ function cardHTML(c) {
   const scope=project.hills.find(h=>h.id===c.scope);
   const due=c.completed&&done?c.completed:isOpen(c)?c.due:'';
   const dateInfo=due?`<span class="${!done&&due<=iso()?'urgent':''}">${icon(done?'done':'date',15)}${when(due)}</span>`:'';
-  return `<article class="card" draggable="true" data-id="${c.id}" style="--label:${scope?Hill.palette[scope.color]:'var(--spot)'}">
-    <div class="cardtop"><span class="ref">#${c.id}</span>
+  return `<article class="card ${c.golden?'golden':''}" draggable="true" data-id="${c.id}" style="--label:${scope?Hill.palette[scope.color]:'var(--spot)'}">
+    <div class="cardtop">${goldButton(c)}<span class="ref">#${c.id}</span>
       ${c.label?`<span class="category">${esc(c.label)}</span>`:''}
-      ${markHTML(c.mark)}${pinButton(c)}</div>
+      ${pinButton(c)}</div>
     <h3><button class="cardOpen">${esc(c.title)}</button></h3>
     ${c.body?`<p>${esc(c.body)}</p>`:''}
     ${total?`<div class="tickline" title="${count} of ${total} steps complete">${icon('list',16)}
       <progress value="${count}" max="${total}"></progress>${count}/${total}</div>`:''}
-    <div class="cardfoot"><div class="meta">${dateInfo}
+    ${due||c.doc||sender?`<div class="cardfoot"><div class="meta">${dateInfo}
       ${c.doc?`<span title="Linked document">${icon('Docs',15)}</span>`:''}
       ${sender?`<span title="${esc(sender)}">${icon('mail',15)}${esc(sender.split('<')[0].slice(0,20))}</span>`:''}
-    </div>${stampHTML(c)}</div>
+    </div></div>`: ''}
     ${days<=3?`<div class="near">${icon('history',14)}${archiveNotice(days,true)}</div>`:''}
   </article>`;
 }
@@ -676,7 +761,7 @@ function applyFilters(label,q,scope){
 function drawFilter(){
 
       const choices=[...new Set(project.cards.map(c=>c.label).filter(Boolean))];
-      pageForm('Filter cards',field('q','Title, description, stamp or number',query)+select('label','Label',[['','All labels'],...choices.map(l=>[l,l])],filter)+
+      pageForm('Filter cards',field('q','Title, description, golden or number',query)+select('label','Label',[['','All labels'],...choices.map(l=>[l,l])],filter)+
           select('scope','Hill chart scope',[['','All scopes'],...project.hills.map(h=>[h.id,h.name])],scopeFilter),v=>{
         applyFilters(v.label,v.q.trim(),v.scope);
       },'Apply filter','<button id="clear" class="push" type="button">Clear filters</button>');
@@ -684,7 +769,7 @@ function drawFilter(){
 }
 function board(el) {
   const full=page===0;
-  const visible=project.cards.filter(c=>(!scopeFilter||c.scope===scopeFilter)&&(!filter||c.label===filter)&&[c.title,c.body,'#'+c.id,c.mark].join(' ').toLowerCase().includes(query.toLowerCase()));
+  const visible=project.cards.filter(c=>(!scopeFilter||c.scope===scopeFilter)&&(!filter||c.label===filter)&&[c.title,c.body,'#'+c.id,c.golden?'golden ticket':''].join(' ').toLowerCase().includes(query.toLowerCase()));
   const active=[filter,query,project.hills.find(h=>h.id===scopeFilter)?.name].filter(Boolean);
   if(!folded.has(project.id))folded.set(project.id,new Set([NOT_NOW,DONE]));
   let closed=folded.get(project.id);
@@ -707,7 +792,8 @@ function board(el) {
     <button class="btn" id="addColumn">${icon('plus',17)}Column</button>`:`<button id="fullboard" class="link">Open board ${icon('open',16)}</button>`}</div></div>`+
     (active.length?`<button class="clear" id="reset">${visible.length} ${visible.length===1?'card':'cards'} · ${esc(active.join(' · '))} ${icon('x',16)}</button>`:'')+
     `<div class="board ${single?'focused':''}" style="--tracks:${cols.map(c=>closed.has(c.id)?'var(--rail)':'minmax(var(--cardMin),1fr)').join(' ')}">${cols.map(({name,id,color})=>{
-      const cards=visible.filter(c=>c.lane===id);
+      // A stable sort preserves manual ordering within each priority.
+      const cards=visible.filter(c=>c.lane===id).sort((a,b)=>Number(!!b.golden)-Number(!!a.golden));
       const near=cards.filter(c=>remaining(c)<=3).length;
       const folded=closed.has(id);
       const head=`${icon(laneIcon(id),18)}<b>${esc(name.toUpperCase())}</b><span>${cards.length}</span>${near?`<i class="bubble" title="${near} nearing auto-archive">${near}</i>`:''}`;
@@ -766,7 +852,7 @@ function board(el) {
       const reorder=cards[idx].lane===i;
       commit(()=>{
         const [c]=cards.splice(idx,1);
-        if(reorder)stamp(c,'Reordered');
+        if(reorder)touch(c);
         else transition(c,i);
         const to=next?cards.findIndex(c=>c.id===+next):-1;
         cards.splice(to>=0?to:closed.has(i)?0:cards.length,0,c);
@@ -779,11 +865,13 @@ function board(el) {
   $$('.card',el).forEach(node=>{
     const id=+node.dataset.id;
     node.onclick=e=>{
-      if(e.target.closest('.pinBtn'))togglePin(id);
+      if(e.target.closest('.goldBtn'))toggleGold(id);
+      else if(e.target.closest('.pinBtn'))togglePin(id);
       else viewCard(project.cards.find(c=>c.id===id));
     };
     node.onkeydown=e=>{
       if(e.defaultPrevented||e.isComposing||e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
+      if(e.key.toLowerCase()==='g'){e.preventDefault();toggleGold(id)}
       if(e.key.toLowerCase()==='p'){e.preventDefault();togglePin(id)}
     };
     node.ondragstart=e=>{
@@ -810,7 +898,7 @@ function quickCard(){
     e.preventDefault();
     save(()=>{
       const c={id:db.next++,title:input.value.trim(),lane:MAYBE,scope:scopeFilter,label:filter,steps:[],body:'',due:''};
-      stamp(c,'Filed');project.cards.unshift(c);query='';
+      touch(c);project.cards.unshift(c);query='';
     },'Added to MAYBE?');
   };
   $('#details').onclick=()=>{
@@ -831,18 +919,17 @@ function drawCard(card){
   const count=()=>card.steps.filter(step=>step.done).length;
   const days=remaining(card);
   pageForm('#'+card.id+(card.label?' · '+card.label:''),
-    `<div class="between"><h2 class="subject">${esc(card.title)}</h2>${stampHTML(card)}</div>
+    `<div class="between"><h2 class="subject">${esc(card.title)}</h2>${goldButton(card)}</div>
     <div class="facts">${pinButton(card)}
       ${select('where','',laneOptions(project),card.lane)}
       ${card.lane===DONE?'<span>'+icon('check')+'Done'+(card.completed?' · '+date(card.completed):'')+'</span>':
       card.due?`<span class="${card.due<=iso()?'urgent':''}">${icon('date',16)}Due ${when(card.due).replace(/Today|Tomorrow|Yesterday/g,s=>s.toLowerCase())}</span>`:''}
       ${scope?`<button class="link" id="related" type="button"><i style="background:${Hill.palette[scope.color]}"></i>${esc(scope.name)}</button>`:''}
-      <button class="link" id="setMark" type="button">${markHTML(card.mark)||icon('plus',15)+'Stamp'}</button>
+      ${card.golden?'<span class="goldLabel">Golden Ticket</span>':''}
     </div>
-    <div id="markOptions" class="row" hidden>${[...marks,'Clear'].map((m,i)=>`<button type="button" data-mark="${i}">${markHTML(m)||'Clear'}</button>`).join('')}</div>
     ${card.body?`<div class="richText">${Writing.html(card)}</div>`:''}
     ${total?`<section class="tasklist"><b>Checklist <span id="tally">${count()} / ${total}</span></b>
-      ${card.steps.map(s=>`<label><input type="checkbox" ${s.done?'checked':''}><span>${esc(s.text)}</span></label>`).join('')}</section>`:''}
+      <div id="taskRows">${card.steps.map(s=>Checklist.row(s,false)).join('')}</div></section>`:''}
     ${doc||mail?`<section class="sources">
       ${doc?`<button class="sourceLink" type="button" id="openDoc">${toolIcon(3)}<span>${esc(doc.title)}</span>${icon('lean',16)}</button>`:''}
       ${mail?`<button class="sourceLink" type="button" id="openMail">${docBadge('Emails',mail)}<span>Email from ${esc(mail.sender)}</span>${icon('lean',16)}</button>`:''}
@@ -850,9 +937,9 @@ function drawCard(card){
     <footer><button class="btn push" id="editCard" type="button">${icon('pencil',16)}Edit</button>
     ${isOpen(card)?'<button type="button" class="btn" id="park">Not now</button>':''}
     <button class="primary" id="finish" type="button">${card.lane===DONE?'Reopen card':card.lane===NOT_NOW?'Restore to MAYBE?':icon('check',17)+'Mark done'}</button></footer>
-    ${Number.isFinite(days)?`<div class="between idle"><span>${archiveNotice(days)}</span><button class="link" id="bump" type="button">Keep active</button></div>`:''}
-    ${card.stamps?.length?`<details class="log"><summary>Stamp history · ${card.stamps.length}</summary>${card.stamps.slice().reverse().map(s=>`<div class="between"><span><b>${esc(s.event)}</b></span><time>${date(s.date,true)}</time></div>`).join('')}</details>`:''}`,
-    null,'','','detail '+laneClass(card.lane));
+    ${Number.isFinite(days)?`<div class="between idle"><span>${archiveNotice(days)}</span><button class="link" id="bump" type="button">Keep active</button></div>`:''}`,
+    null,'','','detail '+laneClass(card.lane)+(card.golden?' golden':''));
+  $('.goldBtn',sheet).onclick=()=>toggleGold(card.id);
   if(doc)$('#openDoc').onclick=()=>docForm(doc);
   if(mail)$('#openMail').onclick=()=>mailForm(mail);
   $('.pinBtn',sheet).onclick=()=>togglePin(card.id);
@@ -867,25 +954,19 @@ function drawCard(card){
     if(!await move(+select.value))select.value=String(card.lane);
   };
   if(scope)$('#related').onclick=()=>go(0,project,scope.id);
-  $('#setMark').onclick=()=>$('#markOptions').hidden=!$('#markOptions').hidden;
-  async function updateCard(change,event,step){
+  async function updateCard(change,step,selector='.tasklist input'){
     const y=scrollY;
-    sheet.dirty=false;
-    const ok=await commit(()=>{change();stamp(card,event)});
+    await commit(()=>{change();touch(card)});
     if(!sheet.open)return render();
     paint('refresh',{y});
-    if(ok)motion($('.detail .post'),[{opacity:0,scale:'1.38',rotate:'9deg'},{opacity:1,scale:'.96',offset:.75},{scale:'1',rotate:'0deg'}],250);
-    if(step!==undefined)$$('.tasklist input')[step]?.focus({preventScroll:true});
+    if(step!==undefined)$$(selector)[step]?.focus({preventScroll:true});
   }
-  $$('[data-mark]').forEach(b=>b.onclick=()=>{
-    const mark=marks[+b.dataset.mark]||'';
-    updateCard(()=>card.mark=mark,mark||'Stamp cleared');
-  });
-  if($('#bump'))$('#bump').onclick=()=>updateCard(()=>{},'Kept active');
-  $$('.tasklist input').forEach((box,i)=>box.onchange=()=>updateCard(()=>card.steps[i].done=box.checked,'Checklist updated',i));
-}
-function stepHTML(s={}) {
-  return `<div class="step"><input aria-label="Completed" type="checkbox" ${s.done?'checked':''}><input aria-label="Step" placeholder="Next step" value="${esc(s.text)}"><button type="button" aria-label="Remove step" class="icon">${icon('x',15)}</button></div>`;
+  if($('#bump'))$('#bump').onclick=()=>updateCard(()=>{});
+  $$('.tasklist input').forEach((box,i)=>box.onchange=()=>updateCard(()=>card.steps[i].done=box.checked,i));
+  if(total)Checklist.bind($('#taskRows'),(from,to)=>updateCard(()=>{
+    const [item]=card.steps.splice(from,1);
+    card.steps.splice(to,0,item);
+  },to,'#taskRows .grip'));
 }
 function drawCardForm(card,mail,scope=scopeFilter) {
   const c=card||{title:mail?.title,body:mail?.body,lane:MAYBE,scope,label:filter,steps:[],mail:mail?.id};
@@ -898,7 +979,7 @@ function drawCardForm(card,mail,scope=scopeFilter) {
     ${field('title','',c.title,required+' placeholder="Give this card a title" aria-label="Card title"')}
     ${links?`<div class="links">${links}</div><div id="preview" class="hint prose" hidden></div>`:''}
     ${Writing.field('body','',c,'Add notes, links or context…')}
-    <div class="checklist"><div id="steps">${c.steps.map(stepHTML).join('')}</div>
+    <div class="checklist"><div id="steps">${c.steps.map(s=>Checklist.row(s)).join('')}</div>
     <button type="button" class="link" id="step">${icon('plus',16)}Add a checklist step</button></div>
     <details class="properties" ${card?'open':''}><summary>Due date, label, scope &amp; document</summary>
     <div class="fields">${card?select('lane','Column',laneOptions(project),c.lane):''}
@@ -908,23 +989,22 @@ function drawCardForm(card,mail,scope=scopeFilter) {
     <div id="scopeSelect">${scopeSelect(project)}</div></div>
     <div class="fields"><div id="docSelect">${docSelect(project)}</div></div></details>`,
     values=>{
-      const steps=$$('.step').map(el=>({text:$$('input',el)[1].value.trim(),done:$('input',el).checked})).filter(s=>s.text);
+      const steps=Checklist.read($('#steps'));
       save(()=>{
-        // New drafts are outside the undo graph. Each attempt owns its stamps.
+        // Start fresh on retry. A new draft is outside the undo graph.
         const target=card||{...c,id:db.next++};
         if(scopeFilter!==values.scope)scopeFilter='';
         if(!card)project.cards.unshift(target);
         values.lane=card?+values.lane:MAYBE;
-        if(!card){stamp(target,'Filed');folded.get(project.id)?.delete(MAYBE)}
+        if(!card){touch(target);folded.get(project.id)?.delete(MAYBE)}
         else if(values.lane!==c.lane)transition(c,values.lane);
-        else stamp(c,'Edited');
+        else touch(c);
         Object.assign(target,values,{title:values.title.trim(),steps,label:values.label.trim()});
         if((filter&&c.label!==filter)||query){filter=query=''}
       },card?'Card saved':'Card created');
     },card?'Save changes':'Add to MAYBE?',card?removeButton():'','compose');
   if(card)$('#delete').onclick=()=>remove('card',()=>project.cards=project.cards.filter(item=>item!==card));
-  $('#step').onclick=()=>{$('#steps').insertAdjacentHTML('beforeend',stepHTML());$('.step:last-child input:nth-child(2)').focus()};
-  $('#steps').onclick=e=>{if(e.target.closest('button')){sheet.dirty=true;e.target.closest('button').parentElement.remove()}};
+  Checklist.edit();
   if(source)$('#source').onclick=()=>expand('email',mailBody(source));
   if(doc)$('#linked').onclick=()=>expand('doc',Writing.html(doc,'body',true));
 }
@@ -959,7 +1039,8 @@ function showGraph(el,scopes,locked=false){
 function overview(el){
   const scopes=project.hills, last=project.history[0];
   const hasData=!!scopes.length;
-  el.innerHTML=`<div class="hillblock">
+  const coming=upcoming(project);
+  el.innerHTML=`${agendaPreview(coming)}<div class="hillblock">
       <div class="between sectionhead">
         <div class="heading"><h2>Hill chart</h2>
           ${last?`<span>Updated ${when(last.date).replace(/Today|Yesterday/g,m=>m.toLowerCase())}</span>`:''}</div>
@@ -977,12 +1058,13 @@ function overview(el){
       <section><div class="between"><button class="toChecks">${toolIcon(2,24)}Check-ins</button>
         <button class="link" id="today">${checkTitle()}</button></div>
         ${project.checks.slice(0,3).map(c=>`<button class="recent check"><b>${when(c.date)}</b>
-          <span>${esc(c.focus||c.wins||c.blockers)}</span></button>`).join('')||'<p class="empty">Write a check-in to start your project journal.</p>'}</section>
+          <span>${esc(Checkins.summary(c))}</span></button>`).join('')||'<p class="empty">Write a check-in to start your project journal.</p>'}</section>
       <section><div class="between"><button class="toDocs">${toolIcon(3,24)}Docs</button>
         <button class="link" id="writeDoc">New document</button></div>
         ${library(project).slice(0,3).map(({item:d})=>`<button class="recent doc"><b>${esc(d.title)}</b>
           <time>${when(d.date)}</time></button>`).join('')||'<p class="empty">Keep briefs and decisions together here.</p>'}</section>
     </div>`;
+  bindAgenda(el,coming);
   if(last)$('#history').onclick=chartHistory;
   $('#today').onclick=()=>checkForm();
   $('#writeDoc').onclick=()=>docForm();
@@ -1124,30 +1206,6 @@ function drawChartHistory(){
   observer.observe(sheet);
   sheet.addEventListener('close',()=>observer.disconnect(),{once:true});
 }
-const prompts={focus:'What’s your focus today?',wins:'What moved forward?',blockers:'Where are you stuck?'};
-function checks(el){
-  const finished=project.cards.filter(c=>c.completed===iso());
-  el.innerHTML=`<div class="reading"><div class="panel sheet"><div class="between"><h2>${date(iso(),true)}</h2><button class="primary" id="create">${icon('pencil',16)}${checkTitle()}</button></div>
-    <p class="hintline">${finished.length} ${finished.length===1?'card':'cards'} completed today</p>
-    ${finished.map(c=>`<p class="completed">${icon('done',16)}${esc(c.title)}</p>`).join('')}
-
-    </div><h2 class="sub">Check-in journal</h2>
-    ${project.checks.map(c=>`<article class="panel sheet entry"><div class="between"><h3>${date(c.date,true)}</h3><button class="icon editCheck" aria-label="Edit check-in">${icon('pencil')}</button></div>
-      ${Object.entries(prompts).filter(([k])=>c[k]).map(([k,q])=>`<h4>${q}</h4><div class="richText">${Writing.html(c,k)}</div>`).join('')}
-    </article>`).join('')||'<p class="empty">Your first check-in will start the journal for this project.</p>'}</div>`;
-  $('#create').onclick=()=>checkForm();
-  $$('.editCheck').forEach((b,i)=>b.onclick=()=>checkForm(project.checks[i]));
-}
-function drawCheck(c=project.checks.find(c=>c.date===iso())){
-  pageForm(date(c?.date||iso(),true),Object.entries(prompts).map(([k,q])=>Writing.field(k,q,c,'Write an answer…')).join(''),values=>{
-    if(!Object.keys(prompts).some(k=>values[k]?.trim()))return toast('Answer at least one question.');
-    save(()=>{
-      if(c)Object.assign(c,values);
-      else project.checks.unshift({...values,id:uid(),date:iso()});
-    },'Check-in saved');
-  },'Save check-in',c?removeButton():'');
-  if(c)$('#delete').onclick=()=>remove('check-in',()=>project.checks=project.checks.filter(item=>item!==c));
-}
 // Legacy text is converted to the same block structure Trix writes.
 function markdown(s){
   const format=line=>esc(line).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\*([^*]+)\*/g,'<em>$1</em>');
@@ -1190,9 +1248,10 @@ function drawFile(f){
   const pdf=/\.pdf$/i.test(f.title);
   pageForm(f.title,`<div class="between fileActions"><div class="row">${docBadge('Files',f)}<small>${bytes(f.size)} · Added ${date(f.date,true)}</small></div>
     <a class="btn" href="${entryURL('download',f.id)}" download="${esc(f.title)}">${icon('download',16)}Download</a></div>
-    ${pdf?PDFPreview.controls():''}<footer>${removeButton()}</footer>`,null,'','','filePage'+(pdf?' pdfPage':''));
+    ${pdf?`<div class="nativeActions"><a class="link" href="${entryURL('preview',f.id)}" target="_blank" rel="noopener">Open in new tab ${icon('open',15)}</a></div>
+      <iframe class="nativePDF" title="${esc(f.title)}" src="${entryURL('preview',f.id)}"></iframe>`:''}<footer>${removeButton()}</footer>`,null,'','','filePage'+(pdf?' pdfPage':''));
   $('#delete').onclick=()=>remove('file',()=>project.files=project.files.filter(item=>item!==f));
-  if(pdf)PDFPreview.mount(f);
+
 }
 function docs(el){
   const entries=library(project);
@@ -1344,7 +1403,14 @@ async function start(){
   if(!initial.ok)throw Error('The local workspace could not be loaded.');
   load(await initial.json());
   loadRoute();
-  setInterval(expireIdle,60000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)expireIdle()});
+  let lastDay=iso();
+  function refreshDate(){
+    if(!busy&&!sheet.open&&!editHills&&!dragged&&!$('#inlineCard')&&lastDay!==iso()){
+      lastDay=iso();render();
+    }
+    expireIdle();
+  }
+  setInterval(refreshDate,60000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDate()});
 }
 start().catch(e=>{main.textContent='Unable to open Daymark. '+e.message});

@@ -14,6 +14,15 @@ py -3.13 .\Daymark.pyz
 
 On macOS or Linux, use `python3.13 Daymark.pyz`. Daymark opens your browser automatically. Keep the terminal open and press **Ctrl+C** to stop. No extra packages or internet connection are required to run it.
 
+## Everyday use
+
+- **Coming up** shows due cards and check-ins for the next seven days, including overdue items. On a project, expand the row above the hill chart to see its schedule.
+- Click a card’s ticket or press **G** to move it to the gold group at the top of its column. Use **P** to pin it separately.
+- In a checklist, **Enter** adds the next step. Drag a grip or press **Alt+↑/↓** to change the order.
+- In rich text, type **@** for a project or **#** for a card. Select a match with the arrow keys and **Enter**.
+- Open **Global check-ins** from All projects, or **Check-ins** within a project. The gear edits questions and frequency. The global default is weekdays. Project check-ins start on demand. Reminders appear inside Daymark.
+- Use the sun or moon in the header to change the theme. PDFs use your browser’s built-in viewer.
+
 ## Data and backups
 
 The default database is `Daymark.sqlite3` in your home directory. Use `--db PATH` to select another file. To create a verified backup, choose a new destination filename.

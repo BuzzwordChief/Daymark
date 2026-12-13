@@ -1,0 +1,70 @@
+:root {
+  color-scheme:light;
+  --desk:#f6f5ee;--surface:#fff;--rim:#dedfd5;--shade:#3429150a;--glint:#fff;
+  --alert:#b53d22;--agenda:#fcf8e9;--sun:#df8f11;--goldTop:#fff1b7;
+  --cardLink:#e6f0ff;--cardLinkInk:#205ea3;
+}
+:root[data-theme=dark] {
+  color-scheme:dark;
+  --hill-high-0:#407755;--hill-low-0:#263f33;--hill-high-1:#355d85;--hill-low-1:#293c52;
+  --hill-high-2:#896235;--hill-low-2:#47392b;--hill-edge:#a4cda9;--bird:#b9c9c4;--sun-ray:#ffcf61;
+  --desk:#171c1b;--surface:#232927;--rim:#101413;--shade:#050a093b;--glint:#ffffff0b;
+  --ink:#f2f2e9;--muted:#aeb8b3;--faint:#2d3532;--line:#39433e;--edge:#435049;
+  --green:#77daaa;--deep:#97ebbf;--mint:#204334;--alert:#ff9b80;
+  --agenda:#302f22;--sun:#ffca60;--goldTop:#503d12;
+  --cardLink:#273f59;--cardLinkInk:#9bcaff;
+}
+[data-theme=dark] main:not(.index),[data-theme=dark] main.has-page{
+  border-color:var(--line);box-shadow:inset 0 1px 0 var(--glint),0 7px 24px #0001
+}
+[data-theme=dark] :is(#launcher,#jump,#popup),[data-theme=dark] :is(kbd,.btn,.round,input,select,textarea,.panel,.pinTab){
+  color:var(--ink);border-color:var(--edge);box-shadow:none;background:var(--surface)
+}
+[data-theme=dark] #theme{background:transparent;border-color:transparent}
+[data-theme=dark] :is(#theme,.icon,.axis,.cardtop .ref,.cardtop .category,.cardfoot .meta,.tickline,.projectLinks button,.pinBtn,.removeStep,.pdfPage .fileActions small,#history,#choices svg,.unpin){color:var(--muted)}
+[data-theme=dark] :is(.richText,.prose,.board .card p,.documents .doc p,.sources,.sourceLink){color:#d8e0da}
+[data-theme=dark] :is(.btn:hover,.round:hover,.icon:hover,.pinTab:hover,.pinBtn:hover,.sourceLink,#choices button:hover,.unpin:hover,.docDrop:hover){background:var(--faint);color:var(--ink)}
+[data-theme=dark] :is(.primary,#inlineCard .primary){background:#197450;color:#fff;border-color:#33946b}
+[data-theme=dark] .primary:hover{background:#23825e}
+[data-theme=dark] .card:not(.golden){--edge:#4a544f;--paperEnd:#252d2a;background:linear-gradient(155deg,#323b37,var(--paperEnd));border-color:#4b554f}
+[data-theme=dark] .card:not(.golden):hover{border-color:var(--spot)}
+[data-theme=dark] .index .projectTile{background:var(--surface)}
+[data-theme=dark] .card.golden{
+  --cardGold:#fff4c5;--edge:#9c7930;--spot:#ffcb54;--muted:#efd695;
+  background:linear-gradient(130deg,#674a13,#523d14 60%,#604615);border-color:#ba9138;
+  box-shadow:inset 0 1px #fff6bc40,inset 0 0 0 3px #fff9ce08,0 2px #382807,0 5px 15px #10141244
+}
+[data-theme=dark] .card.golden :is(.ref,.category,.meta,p,.tickline){color:#f2e1b5}
+[data-theme=dark] .card.golden .goldBtn{box-shadow:none}
+[data-theme=dark] .card.golden progress::-webkit-progress-bar{background:#80672d}
+[data-theme=dark] .tickline progress::-webkit-progress-bar{background:#48504a}
+[data-theme=dark] .pinBtn[aria-pressed=true]{color:#ffbfa1}
+[data-theme=dark] :is(.urgent,.near,.danger){color:var(--alert)}
+[data-theme=dark] .board .lane.folded,[data-theme=dark] #inlineCard,[data-theme=dark] .facts select{
+  background:color-mix(in srgb,var(--spot) 13%,var(--surface));border-color:color-mix(in srgb,var(--spot) 40%,var(--surface));color:var(--ink)
+}
+[data-theme=dark] .lane{--lane:color-mix(in srgb,var(--spot) 58%,white)}
+[data-theme=dark] .fold span{background:none;color:var(--ink)}
+[data-theme=dark] .lane.target{background:color-mix(in srgb,var(--spot) 21%,var(--surface))}
+[data-theme=dark] .axis svg{stroke:var(--muted)}
+[data-theme=dark] .pinTab::after{background:var(--surface)}
+[data-theme=dark] #pinToggle,[data-theme=dark] #toast{background:#e2eee6;color:#123426}
+[data-theme=dark] #pinToggle b{color:#164930;background:#193b2816}
+[data-theme=dark] #pinToggle svg{color:#85602b}
+[data-theme=dark] :is(.state-0,.state-1,.state-2,.state-3,.state-4){color:var(--ink)}
+:root[data-theme=dark] #status{background:var(--faint);color:var(--muted)}
+[data-theme=dark] #status .status{color:var(--ink)}
+[data-theme=dark] #pageSheet .formTitle{color:var(--ink)}
+[data-theme=dark] :is(.columnLine b,.laneHint,.docDrop,#inlineCard .link){color:var(--muted)}
+[data-theme=dark] :is(input:not([type=radio]),select,textarea):focus{outline-color:#69b49b44}
+[data-theme=dark] .writer trix-toolbar .trix-button--icon:before{filter:invert(1)}
+[data-theme=dark] .writer trix-toolbar :is(.trix-button-row,.trix-dialog){background:var(--faint)}
+[data-theme=dark] .writer trix-toolbar button.trix-active{background:var(--mint)}
+[data-theme=dark] .writer trix-toolbar .trix-button--dialog{color:var(--ink)}
+[data-theme=dark] .writer trix-editor:empty:not(:focus)::before{color:var(--muted)}
+[data-theme=dark] #drop{background:#162e24f2}
+[data-theme=dark] .jumpSearch input{border:0}
+[data-theme=dark] #popup button svg{color:var(--muted)}
+[data-theme=dark] .swatches input{background:var(--swatch)}
+[data-theme=dark] .step input[type=text]{background:transparent;border-color:transparent}
+[data-theme=dark] #pageSheet input[name=title]{background:transparent}

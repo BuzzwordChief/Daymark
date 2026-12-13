@@ -5,19 +5,17 @@ from pathlib import Path
 # Only these files are served or packaged. Keep dependency archives out.
 APP_FILES = (
     'index.html', 'style.css', 'mark.svg', 'app.js', 'hill.js',
-    'motion.js', 'navigation.js', 'pdf-preview.js', 'writing.js',
+    'motion.js', 'navigation.js', 'writing.js', 'references.js', 'checkins.js',
+    'checklist.js', 'theme.css',
 )
 DEPENDENCIES = {
     'inter': ('inter.woff2', 'Inter-LICENSE.txt'),
     'trix': ('trix.js', 'trix.css', 'Trix-LICENSE.txt'),
-    'pdfjs': ('pdf.mjs', 'pdf.worker.mjs', 'pdf-assets.json', 'PDFjs-LICENSE.txt'),
 }
 TYPES = {
     '.css': 'text/css',
     '.html': 'text/html; charset=utf-8',
     '.js': 'text/javascript',
-    '.json': 'application/json',
-    '.mjs': 'text/javascript',
     '.svg': 'image/svg+xml',
     '.txt': 'text/plain; charset=utf-8',
     '.woff2': 'font/woff2',

@@ -23,7 +23,10 @@ const Writing=(()=>{
       const inner=Array.from(node.childNodes,n=>walk(n,depth+1)).join('');
       if(!tags.has(tag))return inner;
       if(tag==='a'){
-        const url=link(node.getAttribute('href'));
+        const href=node.getAttribute('href');
+        const ref=References.lookup(href);
+        if(ref)return '<a href="'+htmlText(href)+'">'+htmlText(ref.label)+'</a>';
+        const url=link(href);
         return url?'<a rel="noopener noreferrer" target="_blank" href="'+htmlText(url)+'">'+inner+'</a>':inner;
       }
       if(tag==='br')return '<br>';
@@ -44,7 +47,7 @@ const Writing=(()=>{
   function field(key,label,entry,placeholder='',legacy=false){
     const id='writing-'+(++serial);
     const value=html(entry,key,legacy);
-    const attrs='aria-label="'+htmlText(label||placeholder)+'" placeholder="'+htmlText(placeholder)+'"';
+    const attrs='aria-description="Type @ for projects or # for cards" aria-label="'+htmlText(label||placeholder)+'" placeholder="'+htmlText(placeholder)+'"';
     const control='<input type="hidden" id="'+id+'" value="'+htmlText(value)+'"><trix-editor class="richText" input="'+id+'" '+attrs+'></trix-editor>';
     return '<div class="writer" data-field="'+key+'">'+(label?'<b>'+htmlText(label)+'</b>':'')+'<div class="paper">'+control+'</div></div>';
   }
