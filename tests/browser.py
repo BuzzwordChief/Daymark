@@ -382,6 +382,113 @@ def verify_failures(browser, url):
     print('Failure recovery passed:', url)
 
 
+def verify_home(browser, url):
+    """Home organization, shortcut discovery and returning to a previous layout."""
+    page = browser.new_page(viewport={'width': 1380, 'height': 850}, color_scheme='light')
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.set_default_timeout(5000)
+    loc = page.locator
+
+    def click(selector):
+        loc(selector).first.click()
+
+    def save(selector='footer .primary'):
+        with page.expect_response(lambda r: r.url.endswith('/state') and r.request.method=='POST') as response:
+            click(selector)
+        assert response.value.ok
+
+    page.goto(url)
+    expect(loc('.projectTile')).to_have_count(3)
+    click('#newFolder')
+    page.fill('input[name=name]', 'Client projects')
+    loc('.folderChoices label:has-text("Operations") input').check()
+    save()
+    expect(loc('.folderTile')).to_contain_text('1 project')
+    expect(loc('.projectTile')).to_have_count(2)
+    click('.folderTile')
+    folder = page.url
+    assert '#folder/' in folder
+    page.reload()
+    expect(loc('.projectLink')).to_contain_text('Operations')
+    save('.star')
+    expect(loc('.star')).to_have_attribute('aria-pressed', 'true')
+    page.keyboard.press('n')
+    expect(loc('select[name=folder]')).to_have_value(folder.split('/')[-1])
+    page.fill('input[name=name]', 'Spring')
+    page.fill('input[name=description]', 'First steps')
+    save()
+    expect(loc('h1')).to_have_text('Spring')
+    page.go_back()
+    expect(page).to_have_url(folder)
+    expect(loc('.description')).to_have_text('First steps')
+    click('#allProjects')
+    page.reload()
+    expect(loc('.folderTile')).to_contain_text('2 projects')
+    expect(loc('.projectLink').first).to_contain_text('Operations')
+    save('.star')
+    expect(loc('.projectTile')).to_have_count(2)
+    click('#expandGrid')
+    expect(loc('.week')).to_be_hidden()
+    click('.tileDocs')
+    page.keyboard.press('Shift+j')
+    page.fill('.jumpSearch input', 'Client projects')
+    page.keyboard.press('Enter')
+    expect(page).to_have_url(folder)
+    expect(loc('.projecthead')).to_have_count(0)
+    page.go_back()
+    create = page.get_by_role('button', name='New document', exact=True)
+    expect(create).to_have_text('')
+    page.evaluate("Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})))")
+    create.hover()
+    expect(loc('#tip')).to_contain_text('New document')
+    expect(loc('#tip')).to_be_visible()
+    page.keyboard.down('Shift')
+    expect(loc('body')).to_have_class('showKeys')
+    page.keyboard.up('Shift')
+    page.keyboard.press('n')
+    expect(page).to_have_url(url + '#site/new-document')
+    page.fill('input[name=title]', 'A home page note')
+    click('trix-editor')
+    page.keyboard.type('Next steps')
+    save()
+    expect(page).to_have_url(url + '#site/docs')
+    page.go_back()
+    expect(loc('.week')).to_be_hidden()
+    page.keyboard.press('Escape')
+    expect(loc('.week')).to_be_visible()
+    expect(loc('.event').first).to_contain_text('A home page note')
+    click('#expandActivity')
+    click('.event:has-text("Website redesign brief")')
+    expect(page).to_have_url(url + '#site/document/brief')
+    page.go_back()
+    expect(loc('#expandActivity')).to_have_attribute('aria-expanded', 'true')
+    page.keyboard.press('Shift+j')
+    page.fill('.jumpSearch input', 'Client projects')
+    page.keyboard.press('Enter')
+    expect(page).to_have_url(folder)
+    click('#editFolder')
+    page.once('dialog', lambda d: d.accept())
+    save('#delete')
+    expect(page).to_have_url(url + '#projects')
+    expect(loc('.projectTile')).to_have_count(4)
+    expect(loc('.folderTile')).to_have_count(0)
+    click('.projectLink:has-text("Spring")')
+    click('#more')
+    click('#popup button:has-text("Edit project")')
+    page.fill('input[name=description]', 'Updated description')
+    save()
+    expect(page).to_have_url(url + '#'+page.evaluate('project.id')+'/overview')
+    page.keyboard.press('Shift+h')
+    expect(loc('.description')).to_have_text('Updated description')
+    for width in (320, 390, 861, 1101, 1500):
+        page.set_viewport_size({'width':width, 'height':810})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
+    assert not errors, errors
+    page.close()
+    print('Home, folders, stars, quick actions and activity links passed:', url)
+
+
 def verify_personal(browser, url):
     """Check editing, navigation and persistence against a fresh database."""
     page = browser.new_page(viewport={'width': 1360, 'height': 850}, color_scheme='light')
@@ -530,6 +637,7 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel='chrome',headless=True)
         try:
+            run_checks(browser, verify_home)
             run_checks(browser, verify_personal)
             run_checks(browser, verify, verify_review, verify_failures)
         finally:

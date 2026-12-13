@@ -12,7 +12,7 @@ const defaultPage={
   history:1,scope:1,'chart-update':1,'new-scope':1,'edit-scope':1,rename:1,
   'global-check-in':4,'global-answer':4,'global-schedule':4,'global-new-schedule':4,
   'check-in':2,answer:2,schedule:2,'new-schedule':2,document:3,'edit-document':3,'new-document':3,email:3,file:3,
-  'new-project':6,shortcuts:6
+  'new-project':6,shortcuts:6,folder:6,'new-folder':6,'edit-folder':6
 };
 const fixedLabels={
   'edit-card':'Edit card','new-card':'New card',settings:'Board settings',filter:'Filter',
@@ -22,6 +22,7 @@ const fixedLabels={
 };
 function screenTitle(){
   if(!view)return pages[page];
+  if(view.kind==='folder')return db.folders.find(f=>f.id===view.id)?.name||pages[page];
   if(view.kind==='card')return 'Card #'+view.id;
   return fixedLabels[view.kind]||$('.formTitle',sheet)?.textContent||pages[page];
 }
@@ -33,7 +34,7 @@ function route(){
 }
 function snapshot(){
   return {daymark:true,version:2,entryNumber,page,project:project.id,filter,query,scopeFilter,
-    view,docsTab,y:scrollY,x:$('.board')?.scrollLeft||0,
+    view,docsTab,home:page===6?Home.snapshot():undefined,y:scrollY,x:$('.board')?.scrollLeft||0,
     lanes:folded.has(project.id)?[...folded.get(project.id)]:null};
 }
 function remember(){
@@ -71,6 +72,7 @@ function paint(direction='next',state={}){
     remember();
     toast('This item is no longer available.');
   }
+  if(page===6)Home.restore(state.home);
   const boardEl=$('.board');
   if(boardEl)boardEl.scrollLeft=state.x||0;
   scrollTo(0,state.y||0);
@@ -107,7 +109,7 @@ function selectDocsTab(tab){
 function openView(kind,id=null,extra={},p=project){
   const sameProject=page<4&&p.id===project.id;
   const contextual=sameProject||kind==='shortcuts'||kind==='new-project';
-  const base=kind.startsWith('global-')?4:contextual?page:defaultPage[kind];
+  const base=kind.endsWith('folder')?6:kind.startsWith('global-')?4:contextual?page:defaultPage[kind];
   return visit(base,p,{kind,id,extra});
 }
 function back(){
@@ -197,6 +199,9 @@ function drawView(){
     case 'global-check-in':case 'global-answer':case 'global-schedule':case 'global-new-schedule':
     case 'check-in':case 'answer':case 'schedule':case 'new-schedule':
       return Checkins.draw(kind,id);
+    case 'folder':return existing(db.folders,folder=>Home.render($('.content'),folder));
+    case 'new-folder':Home.folderForm();break;
+    case 'edit-folder':return existing(db.folders,Home.folderForm);
     case 'rename':drawProjectForm(false);break;
     case 'new-project':drawProjectForm(true);break;
     case 'settings':drawSettings();break;
@@ -224,7 +229,9 @@ function docForm(doc,edit=false,p=project){openView(doc?edit?'edit-document':'do
 function filePage(f,p=project){openView('file',f.id,{},p)}
 function mailForm(m,p=project){openView('email',m.id,{},p)}
 function checkForm(c,p=project){Checkins.open(p,c)}
-function projectForm(create){openView(create?'new-project':'rename')}
+function projectForm(create){
+  openView(create?'new-project':'rename',null,{folder:view?.kind==='folder'?view.id:''});
+}
 function boardSettings(){openView('settings')}
 function columnForm(col){openView(col?'column':'new-column',col?.id)}
 function showKeys(){openView('shortcuts')}

@@ -76,7 +76,7 @@ const Checkins=(()=>{
         <h2>${global?'My check-ins':'Project check-ins'}</h2>
         <div class="actions">
           ${!global?`<button class="link" id="workspaceChecks">Global check-ins ${icon('arrow',15)}</button>`:''}
-          <button id="newSchedule" class="btn">${icon('plus',17)}New check-in</button>
+          ${control('newSchedule','New check-in','plus','round primary','N')}
         </div>
       </div>
       <p class="hintline">${global?'Across all projects':esc(project.name)} · ${count} due · ${completed.length} card${completed.length===1?'':'s'} completed today</p>
@@ -87,14 +87,14 @@ const Checkins=(()=>{
           <div class="routineInfo"><h3>${esc(s.title)}</h3>
             <small>${esc(cadence(s))}${info?' · <span class="'+(due?'dueText':'')+'">'+esc(info)+'</span>':''}</small>
           </div>
-          <div class="row"><button class="icon configure" aria-label="Configure ${esc(s.title)}" title="Configure check-in">${icon('settings',20)}</button>
+          <div class="row"><button class="icon configure" aria-label="Configure ${esc(s.title)}" data-hint="Configure check-in">${icon('settings',20)}</button>
           ${s.cadence==='paused'?'':`<button class="answer ${due||!entry?'primary':'btn'}" data-n="${i}" ${i===0?'id="create"':''}>${entry?'Edit response':'Check in'}</button>`}</div>
         </section>`;
       }).join('')||'<p class="empty">Create a check-in to choose the questions and how often to answer them.</p>'}</div>
       ${completed.length?`<details class="todayDone"><summary>Completed today</summary>${completed.map(c=>`<button class="single finishedCard">${icon('done',16)}${esc(c.title)}</button>`).join('')}</details>`:''}
       <h2 class="sub">Check-in journal</h2>${owner.checks.map(c=>`<article class="panel sheet entry">
         <div class="between"><div><h3>${esc(c.title||'Project check-in')}</h3><small>${date(c.date,true)}</small></div>
-        <button class="icon editCheck" aria-label="Edit check-in">${icon('pencil')}</button></div>
+        <button class="icon editCheck" aria-label="Edit check-in" data-hint="Edit check-in">${icon('pencil')}</button></div>
         ${fields(c).filter(([k])=>c[k]).map(([k,q])=>`<h4>${esc(q)}</h4><div class="richText">${Writing.html(c,k)}</div>`).join('')}
         </article>`).join('')||'<p class="empty">Your responses will appear here.</p>'}
       </div>`;
@@ -177,6 +177,7 @@ const Checkins=(()=>{
       prompts.map(([k,q])=>Writing.field(k,q,c,'Write an answer…')).join(''),values=>{
         if(!prompts.some(([k])=>values[k]?.trim()))return toast('Answer at least one question.');
         save(()=>{
+          values.modified=Date.now();
           if(c)Object.assign(c,values);
           else owner.checks.unshift({...item,...values,id:uid()});
         },'Check-in saved');

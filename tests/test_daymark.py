@@ -77,10 +77,28 @@ class DaymarkTest(unittest.TestCase):
         return json.loads(response) if b'application/json' in header else response
 
     def test_assets(self):
-        for path in ['', 'style.css', 'app.js', 'mark.svg', 'trix.css', 'trix.js', 'Trix-LICENSE.txt', 'writing.js', 'hill.js', 'inter.woff2']:
+        for path in ['', 'style.css', 'app.js', 'mark.svg', 'trix.css', 'trix.js', 'Trix-LICENSE.txt',
+                     'writing.js', 'hill.js', 'inter.woff2', 'home.js', 'home.css', 'controls.js']:
             self.assertTrue(self.request(path))
         self.request('test.sqlite3', status=404)
         self.request('state', status=403, origin='https://other.invalid')
+
+    def test_project_organization(self):
+        state = self.request('state')['data']
+        state['folders'] = [dict(id='sites', name='Sites')]
+        project = state['projects'][0]
+        project.update(folder='sites', description='A short project description', starred=True)
+        saved = self.request('state', json.dumps(state).encode())
+        self.initialize(self.path)
+        self.assertEqual(self.request('state'), saved)
+        self.assertEqual(saved['data']['projects'][0], project)
+        for invalid in [[], [dict(id='sites', name=' ')], state['folders'] * 2, 'broken']:
+            self.request('state', json.dumps(dict(state, folders=invalid)).encode(), status=400, rev=1)
+        for field, value in [('folder', 'missing'), ('starred', 1), ('description', {})]:
+            update = copy.deepcopy(state)
+            update['projects'][0][field] = value
+            self.request('state', json.dumps(update).encode(), status=400, rev=1)
+        self.assertEqual(self.request('state'), saved)
 
     def test_project_overview(self):
         state = self.request('state')['data']

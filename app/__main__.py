@@ -7,6 +7,7 @@ import json
 import re
 from pathlib import Path
 import sqlite3
+from time import time_ns
 import webbrowser
 from uuid import uuid4
 from urllib.parse import quote, unquote, urlsplit
@@ -65,6 +66,13 @@ def validate_state(data, previous):
     pins = data.get('pins', [])
     if not isinstance(pins, list) or any(type(i) is not int for i in pins):
         raise ValueError('Invalid pins')
+    folders = data.get('folders', [])
+    if not isinstance(folders, list):
+        raise ValueError('Invalid folders')
+    folder_ids = {key(folder) for folder in folders}
+    if len(folders) != len(folder_ids) or any(not label(f['name']) for f in folders):
+        raise ValueError('Invalid folders')
+    folder_ids.add('')  # Projects at the top level have no folder.
     ids = {key(p) for p in projects}
     if len(ids) != len(projects) or not {key(p) for p in previous['projects']} <= ids:
         raise ValueError('Invalid projects')
@@ -73,6 +81,10 @@ def validate_state(data, previous):
     card_ids = set()
     for p in projects:
         validate_checkins(p)
+        if (p.get('folder', '') not in folder_ids or
+                not isinstance(p.get('starred', False), bool) or
+                not isinstance(p.get('description', ''), str)):
+            raise ValueError('Invalid project details')
         if not label(p['name']):
             raise ValueError('Missing project name')
         for field in ('cards', 'docs', 'history', 'hills', 'checks'):
@@ -211,7 +223,8 @@ class Handler(BaseHTTPRequestHandler):
                 mail = preview(payload, parts[2])
             except Exception:
                 return self.reply('Could not read the message. Try saving it as an Outlook Unicode .msg or .eml file.', status=400)
-            mail.update(id=uuid4().hex, date=date.today().isoformat(), projects=[parts[3]])
+            mail.update(id=uuid4().hex, date=date.today().isoformat(), modified=time_ns() // 1_000_000,
+                        projects=[parts[3]])
         elif path != '/state' and not path.startswith('/upload/'):
             return self.reply('Unknown operation.', status=404)
 
@@ -241,7 +254,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not name or len(name) > 255 or any(ord(ch) < 32 for ch in name) or name in ('.','..'):
                     return self.reply('Choose a valid filename up to 255 characters.', status=400)
                 key = uuid4().hex
-                project.setdefault('files', []).insert(0, dict(id=key, title=name, size=size, date=date.today().isoformat()))
+                upload = dict(id=key, title=name, size=size, date=date.today().isoformat(),
+                              modified=time_ns() // 1_000_000)
+                project.setdefault('files', []).insert(0, upload)
                 db.execute('INSERT INTO uploads VALUES(?,?,?)', (key, name, payload))
             else:
                 data = previous
