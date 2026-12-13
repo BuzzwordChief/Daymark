@@ -41,7 +41,7 @@ function animateScreen(direction){
 }
 function animatePin(id){
   const button=$('.openPin[data-id="'+id+'"]');
-  motion(button?.parentElement||$('#pinToggle'),[
+  motion(pins.classList.contains('shut')?pins:button?.parentElement||$('#pinToggle'),[
     {opacity:.5,translate:'0 22px',rotate:'-3deg'},{translate:'0 -3px',rotate:'1deg',offset:.8},{opacity:1,translate:'0 0',rotate:'0deg'}
   ],290);
 }

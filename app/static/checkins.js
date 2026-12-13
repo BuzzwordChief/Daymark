@@ -80,13 +80,13 @@ const Checkins=(()=>{
     const count=pending(owner).length;
     el.innerHTML=`<div class="reading routines">
       <div class="between sectionhead">
-        <h2>${global?'My check-ins':'Project check-ins'}</h2>
+        <h2>${global?'Your schedule':'Project check-ins'}</h2>
         <div class="actions">
-          ${!global?`<button class="link" id="workspaceChecks">Global check-ins ${icon('arrow',15)}</button>`:''}
+          ${!global?`<button class="link" id="workspaceChecks">${pages[4]} ${icon('arrow',15)}</button>`:''}
           ${control('newSchedule','New check-in','plus','round primary','N')}
         </div>
       </div>
-      <p class="hintline">${global?'Across all projects':esc(project.name)} · ${count} due · ${completed.length} card${completed.length===1?'':'s'} completed today</p>
+      <p class="hintline">${global?'A personal journal for your work across projects.':esc(project.name)+' ·'} ${count} due · ${completed.length} card${completed.length===1?'':'s'} completed today</p>
       <div class="routineList">${schedules.map((s,i)=>{
         const {due,entry,next}=state(owner,s);
         const info=s.cadence==='paused'?'':due?'Due '+(due===iso()?'today':date(due)):next?'Next '+date(next):'';
@@ -100,7 +100,7 @@ const Checkins=(()=>{
       }).join('')||'<p class="empty">Create a check-in to choose the questions and how often to answer them.</p>'}</div>
       ${completed.length?`<details class="todayDone"><summary>Completed today</summary>${completed.map(c=>`<button class="single finishedCard">${icon('done',16)}${esc(c.title)}</button>`).join('')}</details>`:''}
       <h2 class="sub">Check-in journal</h2>${owner.checks.map(c=>`<article class="panel sheet entry">
-        <div class="between"><div><h3>${esc(c.title||'Project check-in')}</h3><small>${date(c.date,true)}</small></div>
+        <div class="between"><div><h3>${esc(c.title||(global?'Personal check-in':'Project check-in'))}</h3><small>${date(c.date,true)}</small></div>
         <button class="icon editCheck" aria-label="Edit check-in" data-hint="Edit check-in">${icon('pencil')}</button></div>
         ${fields(c).filter(([k])=>c[k]).map(([k,q])=>`<h4>${esc(q)}</h4><div class="richText">${Writing.html(c,k)}</div>`).join('')}
         </article>`).join('')||'<p class="empty">Your responses will appear here.</p>'}
@@ -117,7 +117,7 @@ const Checkins=(()=>{
     const draft=s||{title:'',cadence:'weekly',weekday:1,monthDay:1,questions:['']};
     const prompt=q=>`<div class="question row"><input aria-label="Check-in question" maxlength="240" placeholder="What changed this week?" value="${esc(q)}"><button class="icon" type="button" aria-label="Remove question">${icon('x',16)}</button></div>`;
     pageForm(s?'Configure check-in':'New check-in',`
-      <small>${owner===db?'Global · all projects':esc(project.name)}</small>
+      <small>${owner===db?pages[4]:esc(project.name)}</small>
       ${field('title','Name',draft.title,required+' placeholder="Weekly review"')}
       <div class="fields">
         ${select('cadence','Repeat',Object.entries(frequencies),draft.cadence)}
@@ -179,8 +179,8 @@ const Checkins=(()=>{
     if(!c&&(!s||s.cadence==='paused'))return false;
     const item=c||{scheduleId:s.id,period:current.period,title:s.title,questions:[...s.questions],date:iso()};
     const prompts=fields(item);
-    pageForm(item.title||'Project check-in',
-      `<small>${date(item.date,true)} · ${owner===db?'All projects':esc(project.name)}</small>`+
+    pageForm(item.title||(owner===db?'Personal check-in':'Project check-in'),
+      `<small>${date(item.date,true)} · ${owner===db?pages[4]:esc(project.name)}</small>`+
       prompts.map(([k,q])=>Writing.field(k,q,c,'Write an answer…')).join(''),values=>{
         if(!prompts.some(([k])=>values[k]?.trim()))return toast('Answer at least one question.');
         save(()=>{

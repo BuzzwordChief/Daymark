@@ -1,0 +1,75 @@
+/* A stack of real cards behind a tab anchored to the edge of the desk. */
+#pins{
+  --tab:158px;--paper:min(272px,100vw - 59px);--row:76px;
+  position:fixed;bottom:0;left:clamp(16px,2.4vw,36px);z-index:7;
+  padding-bottom:env(safe-area-inset-bottom)
+}
+#pinToggle{
+  position:relative;z-index:2;width:var(--tab);height:44px;
+  border-radius:14px 14px 0 0;padding-inline:14px;gap:7px;
+  background:linear-gradient(#303c35,#202922);border:1px solid #131f18;border-bottom:0;
+  color:#fff;box-shadow:inset 0 1px #ffffff38,0 -1px 5px #0e201629,0 6px 22px #19241c28;
+  font-size:14px;white-space:nowrap;touch-action:manipulation
+}
+#pinToggle svg:first-child{color:#ffd081;fill:#ffb753}
+#pinToggle b{color:inherit;background:#ffffff20;font-size:12px;line-height:20px;min-width:20px;padding:0 6px;border-radius:20px}
+#pinToggle svg:last-child{margin-left:auto;opacity:.72}
+.shut #pinToggle svg:last-child{rotate:180deg}
+#pins.shut #pinToggle:before{content:'';position:absolute;inset:-22px 0 100%}
+#pinToggle:hover,#pins.pinTarget #pinToggle{background:var(--deep);color:var(--surface)}
+#pins.pinTarget #pinToggle{outline:3px solid var(--green)}
+[data-theme=dark] #pinToggle{border-color:var(--edge);background:linear-gradient(#45534d,#2c3932)}
+[data-theme=dark] #pinToggle:hover{background:#356247;color:white}
+.pinTabs{
+  position:absolute;bottom:calc(44px + env(safe-area-inset-bottom));left:-12px;
+  display:flex;flex-direction:column-reverse;max-height:min(70dvh,740px);width:calc(var(--paper) + 46px);
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--edge) transparent;
+  padding:15px 26px 0 12px;scroll-padding-block:10px
+}
+.pinTab{position:relative;flex:0 0 var(--row);width:var(--paper);padding-block:4px;z-index:calc(1000 - var(--i))}
+.pinPaper{
+  position:relative;height:100%;border-radius:13px;
+  background:linear-gradient(165deg,var(--surface) 44%,color-mix(in srgb,var(--stripe) 6%,var(--surface)));
+  box-shadow:0 1px 2px #1228191c,0 3px 13px #12281924,inset 0 1px var(--glint);
+  border:1px solid color-mix(in srgb,var(--stripe) 24%,var(--rim));transform-origin:left center
+}
+.goldPin{background:linear-gradient(140deg,color-mix(in srgb,var(--sun) 11%,var(--surface)),var(--goldTop) 75%);border-color:#e4b54a}
+.pinPaper:before{content:'';position:absolute;inset:-1px 13px auto;height:4px;border-radius:0 0 5px 5px;background:var(--stripe)}
+.openPin{width:100%;height:100%;padding:5px 37px 5px 13px;text-align:left;display:block;border-radius:inherit}
+.openPin small{display:flex;align-items:center;gap:5px;font-weight:510;margin:0;font-size:12px}
+.openPin small svg{color:var(--sun)}
+.openPin b,.openPin small span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.openPin b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere;font-size:14px;line-height:1.26;margin-top:3px}
+.openPin:is(:hover,:focus-visible) b{color:var(--deep)}
+.unpin{position:absolute;inset:4px 2px auto auto;width:34px;height:36px;border-radius:50%;color:var(--alert)}
+.unpin svg{fill:#ff9976}
+.unpin:is(:hover,:focus-visible) svg{fill:none}
+.shut .pinTabs{pointer-events:none;overflow:hidden}
+.shut .pinTab{
+  width:calc(var(--tab) - var(--i) * 12px - 6px);
+  translate:calc(3px + var(--i) * 6px) calc(var(--row) - 12px + var(--i) * (var(--row) - 7px))
+}
+.shut .pinTab:nth-child(n+4){visibility:hidden;opacity:0}
+.shut .pinPaper{overflow:hidden}
+.shut .pinPaper button{opacity:0}
+@media(max-width:640px){
+  #pins{left:auto;right:13px;--tab:96px}
+  #pinToggle{padding-inline:11px;gap:5px}
+  #pinToggle span{display:none}
+  .pinTabs{left:auto;right:-11px;padding-inline:30px 11px;align-items:flex-end}
+  .pinPaper{transform-origin:right center}
+  .shut .pinTab{translate:calc(-3px - var(--i) * 6px) calc(var(--row) - 12px + var(--i) * (var(--row) - 7px))}
+  .unpin{width:42px;height:44px;top:10px}
+  .openPin{padding-right:44px}
+}
+@media(prefers-reduced-motion:no-preference){
+  #pinToggle svg{transition:rotate .2s}
+  .pinTab{transition:translate .29s cubic-bezier(.22,.85,.23,1.04),width .21s,opacity .18s,visibility .22s}
+  .pinPaper button{transition:opacity .15s}
+  .pinPaper{transition:scale .16s,box-shadow .16s}
+  .unpin:hover svg{rotate:-28deg;transition:rotate .16s}
+  /* The hit area doesn't move when the paper under the pointer grows. */
+  #pins:not(.shut) .pinTab:is(:hover,:focus-within) .pinPaper{scale:1.075;box-shadow:0 6px 17px #091c1930}
+  #pins:not(.shut) .pinTab:has(+.pinTab:hover) .pinPaper,
+  #pins:not(.shut) .pinTab:hover+.pinTab .pinPaper{scale:1.027}
+}

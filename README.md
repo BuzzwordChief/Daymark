@@ -24,17 +24,20 @@ On macOS or Linux, use `python3.13 Daymark.pyz`. Daymark opens your browser auto
 - Click **+** beside the hill chart to add a scope. Choose a color, then drag the dot on the small hill or use the arrow keys. The pencil beside the chart starts a draft for multiple changes and a note. **Save update** saves them together.
 - Use the board’s column button to add a column, or its pencil to rename or recolor it. **Esc** dismisses the popup without changing the board.
 - **Coming up** shows due cards and check-ins for the next seven days, including overdue items. On a project, expand the row above the hill chart to see its schedule.
-- Click a card’s ticket or press **G** to move it to the gold group at the top of its column. Use **P** to pin it separately.
+- Click a card’s ticket or press **G** to move it to the gold group at the top of its column. Press **P** on a card to pin it.
+- Hover over **Pinned** to spread the stack, or tap it to keep it open. Use **↑/↓** to move between pins, **Enter** to open a card and **Esc** to close the stack.
 - Paste several lines into a checklist step to turn them into separate steps. Bullets and numbering are stripped, and checked boxes such as `[x]` stay checked. **Enter** adds a step. Drag a grip or press **Alt+↑/↓** to reorder.
 - In rich text, type **@** for a project or **#** for a card. Select a match with the arrow keys and **Enter**.
-- Open **Global check-ins** from All projects, or **Check-ins** within a project. The gear edits questions and frequency. The global default is weekdays. Project check-ins start on demand. Reminders appear inside Daymark.
-- Use the sun or moon in the header to change the theme. PDFs use your browser’s built-in viewer.
+- Open **My check-ins** from All projects for a personal journal across projects. **Check-ins** inside a project has its own questions and answers. The gear edits questions and frequency. Personal check-ins start on weekdays and project check-ins start on demand.
+- In **Docs**, open a PDF or image to preview it. Use the arrow to open the original in a new tab or the download icon to save a copy.
+- Drop or paste images directly into a document as you write. They’re saved with the document, up to 25 MiB of new images per save. Click an image while editing to caption or remove it.
+- Use the sun or moon in the header to change the theme.
 
 ## Finishing a project
 
 Set the project status to **Complete** to hide it from the active grid, My day, reminders, recent activity and pins. Find it again under **Completed projects** below the grid or in the **J** menu. Open the project and choose another status to bring it back with its pins and star intact.
 
-To permanently remove a project, click the pencil beside the project name, choose **Delete project** and confirm. This deletes the project's contents, including uploaded files. Emails shared with other projects stay available.
+Click the project title to rename it or edit its description. To permanently remove it, choose **Delete project** and confirm. This deletes the project's contents, including uploaded files. Emails shared with other projects stay available.
 
 ## Data and backups
 

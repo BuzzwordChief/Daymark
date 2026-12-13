@@ -55,7 +55,13 @@ small,.hintline{display:block;color:var(--muted);font-size:14px;font-weight:430;
   display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
   height:70px;margin:auto;max-width:1600px;padding:0 clamp(16px,3vw,55px)
 }
-#home{justify-self:start}
+#home{justify-self:start;color:var(--muted);gap:7px;min-height:40px;padding-inline:8px;font-size:14px}
+#home:hover,#home:focus-visible{color:var(--deep);background:var(--mint)}
+@media(max-width:520px){
+  #home{width:44px;height:44px}
+  #home span{display:none}
+  #home svg{width:21px;height:21px}
+}
 #launcher{grid-column:2;gap:6px;font-weight:805;font-size:23px;letter-spacing:-.055em;padding:3px 8px;border-radius:12px}
 #launcher img,#launcher svg{transition:rotate .17s}
 #launcher:hover img{rotate:-9deg}
@@ -79,13 +85,16 @@ small,.hintline{display:block;color:var(--muted);font-size:14px;font-weight:430;
 nav{justify-content:center;gap:clamp(19px,2.25vw,37px)}
 nav button{line-height:1.3;letter-spacing:-.022em;font-size:15px;font-weight:590;position:relative;white-space:nowrap}
 main{width:calc(100% - 56px);max-width:1156px;margin:0 auto 60px;background:var(--surface);border:1px solid #dfded5;border-radius:18px;box-shadow:0 2px 3px #403b2309,0 6px 18px #3a39200a,0 1px 0 #fff inset;min-height:calc(100dvh - 106px)}
-main.wide{max-width:1540px;--side:clamp(20px,2.8vw,42px)}
+html{scrollbar-gutter:stable}
+main:has(>.projecthead){max-width:1540px;--side:clamp(20px,2.8vw,42px)}
 main.personal{max-width:1030px}
 .projecthead,.personalhead{position:relative;padding:28px var(--side) 0}
 .projecthead h1,.personalhead h1{margin:auto}
 .projecthead h1{width:min(72%,100% - 252px)}
 .personalhead{padding-bottom:26px;border-bottom:1px solid var(--line)}
-#editProject{position:absolute;top:29px;right:calc(var(--side)*.68)}
+#editProject{display:inline;max-width:100%;font:inherit;letter-spacing:inherit;overflow-wrap:anywhere;line-height:inherit}
+#editProject:is(:hover,:focus-visible):enabled{text-decoration:underline;text-underline-offset:.14em;text-decoration-thickness:2px;text-decoration-color:var(--green)}
+#editProject:disabled{opacity:1;color:inherit}
 #status{position:absolute;top:29px;left:calc(var(--side)*.68);gap:4px;padding:5px 8px;min-height:38px;border-radius:20px;color:var(--muted)}
 .personalhead h1{width:50%}
 #status:hover,#status[aria-expanded=true]{background:var(--faint);color:var(--ink)}
@@ -275,7 +284,7 @@ input[type=checkbox]{width:17px;height:17px}
 @media(min-width:781px) and (max-height:830px){
   .projecthead{padding-top:18px}
   .projecthead h1{font-size:30px}
-  #status,#editProject{top:19px}
+  #status{top:19px}
   .projecthead nav button{padding-block:10px 13px}
   .content{padding-top:19px}
   .graph{height:180px}
@@ -284,7 +293,7 @@ input[type=checkbox]{width:17px;height:17px}
 }
 @media(max-width:1090px){
   :root{--side:28px}
-  main,main.wide{width:calc(100% - 36px)}
+  main{width:calc(100% - 36px)}
   .board{row-gap:13px}
   .card{padding:12px 13px 14px}
   .card h3{font-size:16px}
@@ -311,8 +320,8 @@ input[type=checkbox]{width:17px;height:17px}
   .personalhead h1{width:100%}
 }
 @media(max-width:600px){
-  :root,main.wide{--side:16px}
-  main,main.wide{width:calc(100% - 14px);border-radius:16px;min-height:78dvh;margin-bottom:20px}
+  :root,main:has(>.projecthead){--side:16px}
+  main{width:calc(100% - 14px);border-radius:16px;min-height:78dvh;margin-bottom:20px}
   h1{font-size:27px}
   .projecthead{display:grid;grid-template-columns:1fr 1fr;padding-top:14px}
   .projecthead h1{width:100%;grid-row:2;grid-column:span 2;margin:5px auto 0}
@@ -320,9 +329,8 @@ input[type=checkbox]{width:17px;height:17px}
   .projecthead nav{justify-content:space-between;gap:3px}
   .projecthead nav{margin-top:1px}
   .projecthead nav button{font-size:12.5px;flex-direction:column;gap:4px;padding:11px 3px}
-  #status,#editProject{position:static}
+  #status{position:static}
   #status{justify-self:start}
-  #editProject{justify-self:end;width:30px;height:30px}
   .content{padding-block:20px 28px}
   h2{font-size:20px}
   .sectionhead{gap:6px}
@@ -386,6 +394,7 @@ input[type=checkbox]{width:17px;height:17px}
 .near{display:flex;align-items:center;gap:5px;font-size:12px;color:#a73922;margin-top:12px;font-weight:580}
 .seeMore{margin-top:16px}
 .laneHint{border:1px dashed var(--edge);border-radius:13px;padding:27px 14px;text-align:center;color:var(--lane);font-size:14px}
+#inlineCard~.laneHint{display:none}
 .lane.target{outline-offset:-2px;background:color-mix(in srgb,var(--tint) 48%,white)}
 #inlineCard{background:var(--tint);padding:15px;margin-bottom:12px;gap:14px;border:1px solid var(--spot);border-radius:14px}
 #inlineCard input{background:none;border:none;outline:0;font-size:18px;letter-spacing:-.025em;font-weight:660;padding:0}
@@ -527,26 +536,6 @@ kbd{font:550 12px/1 Inter,sans-serif;letter-spacing:0;border:1px solid #ddded5;c
 .tickline progress::-webkit-progress-value{background:var(--spot);border-radius:12px}
 .tickline progress::-moz-progress-bar{background:var(--spot)}
 .board .card.insert{box-shadow:0 -4px 0 var(--spot)}
-#pins{position:fixed;bottom:0;left:clamp(10px,2.4vw,36px);max-width:calc(100% - 58px);z-index:7;display:flex;gap:10px;align-items:end;pointer-events:none}
-#pins>*{pointer-events:auto}
-#pinToggle{margin-bottom:12px;white-space:nowrap;gap:7px;box-shadow:0 3px 9px #20281b16;background:#242a24;color:white;border-radius:22px;padding:10px 13px;font-size:13px}
-#pinToggle b{color:#fff;font-size:12px;background:#ffffff20;border-radius:40px;padding:0 6px}
-#pinToggle svg{fill:#ffbd69;color:#ffbd69}
-.pinTabs{display:flex;align-items:end;overflow-x:auto;gap:7px;padding:12px 4px 0;scrollbar-width:none;min-width:0}
-.pinTab{position:relative;background:#fffdf7;border:1px solid #d4d6ca;box-shadow:0 0 8px #28241911;flex:0 0 auto;border-radius:11px 11px 0 0;border-bottom:0;transition:transform .15s;width:212px}
-.pinTab:before{content:'';position:absolute;inset:0 12px auto;height:3px;background:#eba23d;border-radius:0 0 4px 4px}
-.pinTab:nth-child(3n+2):before{background:#4399d7}
-.pinTab:nth-child(3n+3):before{background:#ab77dc}
-.pinTab:hover{background:var(--surface)}
-.openPin{padding:10px 25px 10px 13px;display:block;width:100%;text-align:left}
-.openPin small,.openPin b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.openPin small{margin:0;font-size:11px;font-weight:510}
-.openPin b{font-size:13px;margin-top:1px}
-.openPin:hover b{color:var(--green)}
-.unpin{position:absolute;right:4px;top:7px;padding:4px;color:var(--muted)}
-.unpin:hover{background:var(--faint)}
-.shut .pinTabs{display:none}
-.pinTarget #pinToggle{background:var(--green)}
 
 /* Native Trix controls. File uploads stay with the project library. */
 .writer{min-width:0;text-align:left}
@@ -574,17 +563,16 @@ kbd{font:550 12px/1 Inter,sans-serif;letter-spacing:0;border:1px solid #ddded5;c
 .richText blockquote{margin:10px 0;padding-left:16px;border-left:3px solid #b2d8be}
 .richText pre{white-space:pre-wrap;background:var(--faint);padding:12px;font-size:.88em}
 .readDoc{font-size:17px;line-height:1.65}
-.reader .formTitle{font-size:32px}
+#pageSheet.reader .formTitle{font-size:clamp(23px,3vw,32px);line-height:1.26}
+.reader #editDoc{vertical-align:middle;margin-left:12px;translate:0 -2px}
+#pageSheet.reader .formTitle+small{margin-top:-10px}
 #editarea .writer{max-width:670px;margin:auto}
 #editarea .writer .row{margin-top:0}
 #editarea .writer p{font-size:inherit;color:inherit}
 @media(max-width:850px){
   .board .lanehead{flex-wrap:wrap}
-  #pins{max-width:calc(100% - 20px)}
 }
 @media(max-width:620px){
-  #pinToggle{font-size:0;gap:3px;padding:10px 8px}
-  .pinTab{width:168px}
   .board.focused{--rail:32px;--cardMin:192px;gap:9px}
   .focused .stack{display:flex;gap:12px}
   .board .card{padding:12px}
@@ -602,8 +590,6 @@ kbd{font:550 12px/1 Inter,sans-serif;letter-spacing:0;border:1px solid #ddded5;c
   #toast:not([hidden]),#drop:not([hidden]){animation:hint-in .21s ease-out}
   .projecthead nav button.tabChanged::after{animation:tab-in .3s cubic-bezier(.18,.8,.24,1)}
   .properties[open] .fields,.nextUp[open] .agendaRow{animation:turn-page .18s ease-out}
-  .pinTab:hover{translate:0 -4px;box-shadow:0 -2px 14px #26251317}
-  .pinTab{transition:translate .18s,box-shadow .18s}
   .goldBtn svg,.fold>svg,.tileBoard svg,.tileDocs svg,.pinBtn svg,.link svg{transition:scale .18s,rotate .18s,translate .18s}
   .pinBtn:hover svg,.fold:hover>svg:first-child,.projectLinks button:hover svg{rotate:8deg;scale:1.13}
   .trail button:hover svg{translate:-3px 0}
@@ -619,29 +605,25 @@ body{padding-bottom:85px}
 .writer trix-toolbar :is(button,input):focus-visible{outline:2px solid #237951;outline-offset:-2px}
 #pageSheet .tasklist input{cursor:pointer}
 #pageSheet .tasklist input:checked{accent-color:var(--green)}
-.pinTabs{padding-bottom:4px;margin-bottom:-4px}
-.pinTab{border-radius:11px 11px 0 0}
-.pinTab::after{content:'';position:absolute;top:100%;left:0;width:100%;height:8px;background:#fffdf7}
-#pins.shut{width:auto}
 #pageSheet .fileActions{align-items:center;flex-wrap:wrap}
 .fileActions small{margin:0}
 #pageSheet.filePage form{gap:14px}
-#pageSheet.pdfPage form{max-width:970px;gap:10px}
-.pdfPage .fileActions{padding-bottom:4px}
+#pageSheet.previewPage form{max-width:970px;gap:10px}
+.previewPage .fileActions{padding-bottom:4px}
 @media(max-width:640px){
   #pageSheet .fileActions .row{font-size:13px;gap:8px}
   .fileActions .row svg{width:24px}
-  #pageSheet.pdfPage{padding-inline:10px}
+  #pageSheet.previewPage{padding-inline:10px}
   .writer trix-toolbar .trix-button-row{gap:2px}
   #pageSheet .subject{font-size:23px}
   .projecthead h1{font-size:25px}
 }
 a.btn{display:inline-flex;align-items:center;text-decoration:none;gap:7px;color:var(--ink)}
 a.btn:hover{border-color:var(--green);color:var(--green)}
-.pdfPage .fileActions small{color:#696e64}
-#pageSheet.pdfPage{padding-top:17px}
-#pageSheet.pdfPage .formTitle{font-size:23px}
-#pageSheet.pdfPage .trail{margin-bottom:6px}
+.previewPage .fileActions small{color:#696e64}
+#pageSheet.previewPage{padding-top:17px}
+#pageSheet.previewPage .formTitle{font-size:23px}
+#pageSheet.previewPage .trail{margin-bottom:6px}
 #pageSheet .richText h1:first-child{margin-top:0}
 @media(min-width:781px){
   .writer .paper:focus-within .trix-button--icon:before{opacity:.9}
@@ -652,21 +634,13 @@ a.btn:hover{border-color:var(--green);color:var(--green)}
   .writer trix-toolbar .trix-button-row{min-height:37px}
   .writer trix-toolbar .trix-button--icon{flex-shrink:0}
   .fileActions small{font-size:12px}
-  .pdfPage .fileActions .row{flex:1}
-  #pageSheet .fileActions a{padding:0 10px}
-  #pins.shut{left:6px}
+  .previewPage .fileActions .row{flex:1}
 }
 
 #status:disabled{opacity:1}
 #status:disabled>svg{display:none}
 #status:disabled:hover{box-shadow:none}
 #pageSheet .formTitle+div:has(>.subject){align-items:flex-start}
-@media(min-width:781px){
-  #pins:not(.shut):not([hidden])::before{content:'';position:fixed;inset:auto 0 0;height:67px;z-index:-1;background:linear-gradient(to bottom,transparent,var(--desk) 55%);pointer-events:none}
-}
-@media(max-width:780px){
-  #pins.shut{left:auto;right:13px}
-}
 .sourceLink{width:100%;display:flex;justify-content:flex-start;background:#f6f7f3;color:var(--deep);padding:13px 15px;gap:10px;text-align:left;overflow-wrap:anywhere;transition:background .16s}
 .sourceLink:hover{background:#e8f4eb}
 .sourceLink svg:last-child{margin-left:auto}
@@ -695,7 +669,35 @@ a.btn:hover{border-color:var(--green);color:var(--green)}
 .nextUp[open] summary svg:last-child{rotate:180deg}
 .editing .nextUp{display:none}
 .nextUp .agendaRow{padding:11px 0}
-#pageSheet .nativeActions{display:flex;justify-content:flex-end}
+.fileActions a.round{display:inline-flex;align-items:center;justify-content:center;color:var(--ink)}
+.fileActions a.round:hover{color:var(--green);border-color:var(--green)}
+.fileActions .row{min-width:0;flex:1}
+.fileActions .actions{gap:7px}
+.documents .imageTile{padding:10px 10px 16px;min-width:0}
+.documents .imageTile h3{margin:12px 8px 4px}
+.documents .imageTile small{padding-inline:8px}
+.imageThumb,.imageStage{display:grid;place-items:center;overflow:hidden;border-radius:9px;background:var(--faint);border:1px solid var(--line);color:var(--muted)}
+.imageThumb{height:128px;grid-template:100% / 100%}
+.imageThumb img,.imageThumb svg{grid-area:1/1}
+.imageThumb img{width:100%;height:100%;min-height:0;min-width:0;object-fit:contain}
+.imageStage{padding:12px;min-height:120px;text-align:center;grid-template-columns:minmax(0,1fr)}
+.nativeImage{max-width:100%;max-height:70dvh;min-width:0}
+.richText .docImage{margin:16px 0;text-align:center}
+.docImage img,.editor trix-editor .attachment img{max-width:100%;height:auto;margin:auto;border-radius:6px}
+.docImage a{display:block;width:fit-content;margin:auto;cursor:zoom-in}
+.docImage figcaption,.editor .attachment__caption{font-size:14px;color:var(--muted);margin:7px 0 0}
+.documentEditor .writer trix-toolbar .trix-button-group--file-tools{display:flex}
+.documentEditor trix-toolbar .trix-button--icon-attach{color:var(--ink);display:grid;place-items:center;padding:0}
+.documentEditor trix-toolbar .trix-button--icon-attach:before{display:none}
+.documentEditor trix-toolbar .trix-button--icon-attach svg{pointer-events:none}
+@media(max-width:500px){
+  .documentEditor .writer trix-toolbar .trix-button-row{flex-wrap:wrap}
+  .documentEditor .writer trix-toolbar button.trix-button--icon{max-width:none;min-width:30px}
+  .documentEditor .trix-button-group--block-tools{order:1}
+}
+.documentEditor .attachment{display:inline-block;width:100%;margin:12px 0;text-align:center}
+.documentEditor .attachment__name+.attachment__size:before{content:" · "}
+.documentEditor trix-editor.receiving{background:var(--mint);border-radius:8px}
 .nativePDF{width:100%;height:clamp(420px,73vh,1050px);border:0;border-radius:10px;background:var(--faint)}
 
 /* Paper cards and the ticket */
@@ -869,9 +871,9 @@ button[data-key]{position:relative}
 @media(prefers-reduced-motion:no-preference){
   #popup button:hover svg:first-child{animation:nod .32s ease-out}
   .swatches input:checked::after{animation:tick .2s ease-out}
-  #addScope svg,#addColumn svg,.editLane svg,#editProject svg{transition:rotate .2s,scale .2s}
+  #addScope svg,#addColumn svg,.editLane svg,#editDoc svg{transition:rotate .2s,scale .2s}
   #addScope[aria-expanded=true] svg{rotate:45deg}
-  :is(#editProject,.editLane):hover svg{rotate:-9deg;scale:1.07}
+  :is(#editDoc,.editLane):hover svg{rotate:-9deg;scale:1.07}
   .previewPoint{transition:fill .16s}
   @keyframes nod{35%{rotate:-9deg;scale:1.13}70%{rotate:4deg}}
   @keyframes tick{from{opacity:0;scale:.35}70%{scale:1.15}}

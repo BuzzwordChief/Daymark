@@ -2,6 +2,8 @@
 import argparse
 from contextlib import closing
 from datetime import date
+from email.parser import BytesParser
+from email.policy import default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import re
@@ -33,6 +35,53 @@ def backup(source, target):
 
 MAX_BYTES = 25 * 1024 * 1024
 COLUMN_COLORS = {'doing', 'waiting', 'coral', 'todo', 'done', 'later'}
+
+
+def preview_type(filename, content):
+    """Only serve recognized, matching formats inline. Keep other uploads as downloads."""
+    ext = Path(filename).suffix.lower()
+    if ext == '.pdf' and b'%PDF-' in content[:1024]:
+        return 'application/pdf'
+    if ext in ('.png', '.apng') and content.startswith(b'\x89PNG\r\n\x1a\n'):
+        return 'image/png'
+    if ext in ('.jpg', '.jpeg', '.jfif') and content.startswith(b'\xff\xd8\xff'):
+        return 'image/jpeg'
+    if ext == '.gif' and content.startswith((b'GIF87a', b'GIF89a')):
+        return 'image/gif'
+    if ext == '.webp' and content[:4] == b'RIFF' and content[8:12] == b'WEBP':
+        return 'image/webp'
+    if ext == '.avif' and content[4:12] in (b'ftypavif', b'ftypavis'):
+        return 'image/avif'
+    if ext == '.bmp' and content.startswith(b'BM'):
+        return 'image/bmp'
+    return None
+
+
+def document_images(data):
+    images = {}
+    for project in data['projects']:
+        for doc in project['docs']:
+            for image in doc.get('images', []):
+                key, title = image['id'], image['title']
+                if (not re.fullmatch(r'inline-[a-f0-9-]{32,40}', key) or key in images
+                        or not re.fullmatch(r'[^/\\\x00-\x1f]{1,255}', title)):
+                    raise ValueError('Invalid document image')
+                images[key] = title
+    return images
+
+
+def read_document(content_type, payload):
+    # FormData sends the workspace JSON and only the newly inserted images.
+    # Keep the bytes out of the workspace text, including on subsequent saves.
+    message = BytesParser(policy=default).parsebytes(
+        b'Content-Type: ' + content_type.encode('ascii') + b'\r\n\r\n' + payload)
+    parts = {}
+    for part in message.iter_parts():
+        name = part.get_param('name', header='content-disposition')
+        if not name or name in parts or part.is_multipart():
+            raise ValueError('Invalid document upload')
+        parts[name] = part.get_payload(decode=True)
+    return json.loads(parts.pop('workspace')), parts
 
 
 def encode_state(data):
@@ -149,11 +198,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('X-Content-Type-Options', 'nosniff')
         pdf = mime == 'application/pdf'
         policy = ("frame-ancestors 'self'; base-uri 'none'; form-action 'none'; script-src 'none'"
-                  if pdf else "default-src 'self'; object-src 'none'; img-src 'self' data:; "
+                  if pdf else "default-src 'self'; object-src 'none'; img-src 'self' data: blob:; "
                   "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.send_header('Content-Security-Policy', policy)
         if filename:
-            disposition = 'inline' if pdf else 'attachment'
+            disposition = 'inline' if pdf or mime.startswith('image/') else 'attachment'
             self.send_header('Content-Disposition', disposition + "; filename*=UTF-8''" + quote(filename, safe=''))
         self.end_headers()
         self.wfile.write(body)
@@ -174,13 +223,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(dict(rev=rev, data=json.loads(data)))
             if name.startswith(('download/', 'preview/')):
                 action, key = name.split('/', 1)
+                # Direct browser tabs get a URL ending in the original filename.
+                # Keep the short preview URLs used by older links and embeds.
+                key, named, title = key.partition('/')
                 row = db.execute('SELECT filename,content FROM uploads WHERE id=?', (key,)).fetchone()
                 if row:
                     filename, content = row
+                    if named and (action != 'preview' or unquote(title) != filename):
+                        return self.reply('Item not found.', status=404)
                     if action == 'preview':
-                        if not filename.lower().endswith('.pdf') or b'%PDF-' not in content[:1024]:
-                            return self.reply('No PDF preview available.', status=415)
-                        return self.reply(content, 'application/pdf', filename=filename)
+                        mime = preview_type(filename, content)
+                        if not mime:
+                            return self.reply('No preview available.', status=415)
+                        return self.reply(content, mime, filename=filename)
                     return self.reply(content, 'application/octet-stream', filename=filename)
             if name.startswith('original/'):
                 row = db.execute('SELECT ext,original FROM messages WHERE id=?', (name[9:],)).fetchone()
@@ -198,13 +253,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply('Missing or invalid request headers.', status=400)
         if size <= 0:
             return self.reply('Please send a nonempty file or workspace.', status=400)
-        if size > MAX_BYTES:
+        content_type = self.headers.get('Content-Type', '')
+        multipart = self.path == '/state' and content_type.startswith('multipart/form-data;')
+        if multipart and size > 2 * MAX_BYTES + 65536:
+            return self.reply('Add up to 25 MiB of new images at a time.', status=413)
+        if not multipart and size > MAX_BYTES:
             return self.reply('The request exceeds 25 MiB.', status=413)
         payload = self.rfile.read(size)
         if len(payload) != size:
             return self.reply('Incomplete upload. Please try again.', status=400)
 
         path = urlsplit(self.path).path
+        images = {}
+        if multipart:
+            try:
+                request, images = read_document(content_type, payload)
+            except (ValueError, KeyError, TypeError, RecursionError):
+                return self.reply('Could not read the document and its images.', status=400)
+            if sum(map(len, images.values())) > MAX_BYTES:
+                return self.reply('Add up to 25 MiB of new images at a time.', status=413)
         parts = path.split('/', 3)
         deletion = re.fullmatch(r'/delete-project/([A-Za-z0-9_-]{1,128})', path)
         if path.startswith('/import/'):
@@ -229,7 +296,8 @@ class Handler(BaseHTTPRequestHandler):
             previous = json.loads(old)
             if path == '/state' or deletion:
                 try:
-                    request = json.loads(payload)
+                    if not multipart:
+                        request = json.loads(payload)
                     if deletion:
                         # A normal save must never be able to drop a project.
                         # Remove only the confirmed ID from the stored revision.
@@ -243,8 +311,23 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         data = request
                         validate_state(data, previous)
+                    old_images = document_images(previous)
+                    kept_images = document_images(data)
+                    if images.keys() != kept_images.keys() - old_images.keys():
+                        raise ValueError('Missing document image')
+                    for key in old_images.keys() & kept_images.keys():
+                        if kept_images[key] != old_images[key]:
+                            raise ValueError('Invalid document image')
                 except (TypeError, ValueError, KeyError, AttributeError, IndexError, RecursionError):
                     return self.reply('Invalid workspace update. Nothing was saved.', status=400)
+                for key, content in images.items():
+                    if not (preview_type(kept_images[key], content) or '').startswith('image/'):
+                        return self.reply('Could not read ' + kept_images[key] + ' as an image.', status=400)
+                # Insert and prune images in the same transaction as the document.
+                db.executemany('INSERT INTO uploads VALUES(?,?,?)',
+                               [(key, kept_images[key], content) for key, content in images.items()])
+                db.executemany('DELETE FROM uploads WHERE id=?',
+                               [(key,) for key in old_images.keys() - kept_images.keys()])
                 removed = {m['id'] for m in previous['mail']} - {m['id'] for m in data['mail']}
                 db.executemany('DELETE FROM messages WHERE id=?', [(key,) for key in removed])
                 old_files = {f['id'] for p in previous['projects'] for f in p.get('files', [])}

@@ -5,13 +5,62 @@ const Writing=(()=>{
   let serial=0;
   const tags=new Set('div p br h1 h2 h3 strong b i em u s del strike ol ul li blockquote pre code a'.split(' '));
   const htmlText=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+  const isImage=name=>/\.(?:a?png|jpe?g|jfif|gif|webp|avif|bmp)$/i.test(name);
+  // Only an open document editor owns draft files. Keeping removed files
+  // here until it closes lets Trix undo a removal before the first save.
+  const drafts=new Map();
+  function clearImages(){
+    for(const image of drafts.values())if(image.file)URL.revokeObjectURL(image.url);
+    drafts.clear();
+  }
+  function uploads(images=[]){
+    let data,bytes=0;
+    for(const {id} of images){
+      const file=drafts.get(id)?.file;
+      if(!file)continue;
+      bytes+=file.size;
+      if(bytes>25*1024*1024)throw Error('Add up to 25 MiB of new images per save.');
+      data??=new FormData();
+      data.append(id,file,'image');
+    }
+    return data;
+  }
+  // Never reuse a pasted image URL, style or Trix payload. Reconstruct the
+  // attachment from this document's own IDs and plain text captions.
+  function renderImage(node,entry,editing){
+    const id=node.dataset.image;
+    if(!/^inline-[a-f0-9-]{32,40}$/.test(id))return '';
+    const image=entry.images?.find(i=>i.id===id);
+    if(!image||!isImage(image.title))return '';
+    const url='/preview/'+id,caption=node.textContent,title=image.title;
+    if(editing){
+      drafts.set(id,{title,url});
+      const attrs={imageId:id,url,filename:title,contentType:'image',previewable:true};
+      const options=htmlText(JSON.stringify({caption}));
+      return `<figure data-trix-attachment="${htmlText(JSON.stringify(attrs))}" data-trix-attributes="${options}"></figure>`;
+    }
+    return `<figure class="docImage"><a href="${url}/${encodeURIComponent(title)}" target="_blank" rel="noopener noreferrer">
+      <img src="${url}" alt="${htmlText(caption||title)}"></a>${caption?'<figcaption>'+htmlText(caption)+'</figcaption>':''}</figure>`;
+  }
+  function saveImage(node,images){
+    const {imageId:id}=JSON.parse(node.dataset.trixAttachment||'{}');
+    const image=drafts.get(id);
+    if(!image)return '';
+    const {caption}=JSON.parse(node.dataset.trixAttributes||'{}');
+    images.set(id,{id,title:image.title});
+    return `<figure data-image="${id}">${htmlText(caption)}</figure>`;
+  }
+  function documentMarkup(editor,images=new Map()){
+    const hidden=document.getElementById(editor.getAttribute('input'));
+    return clean(hidden.value,node=>saveImage(node,images));
+  }
   function link(value){
     try{
       const url=new URL(value);
       return ['https:','http:','mailto:'].includes(url.protocol)?url.href:'';
     }catch{return ''}
   }
-  function clean(html){
+  function clean(html,figure){
     if(!html)return '';
     const template=document.createElement('template');
     template.innerHTML=String(html).replaceAll('\uFFFC','');
@@ -19,6 +68,7 @@ const Writing=(()=>{
       if(node.nodeType===3)return htmlText(node.nodeValue);
       if(node.nodeType!==1||depth>60)return '';
       let tag=node.localName;
+      if(tag==='figure'&&figure)return figure(node);
       if(['script','style','iframe','svg','object','template','math','noscript'].includes(tag))return '';
       const inner=Array.from(node.childNodes,n=>walk(n,depth+1)).join('');
       if(!tags.has(tag))return inner;
@@ -38,15 +88,15 @@ const Writing=(()=>{
     }
     return Array.from(template.content.childNodes,n=>walk(n,0)).join('');
   }
-  function html(entry,key='body',legacy=false){
-    if(entry?.rich?.[key])return clean(entry.rich[key]);
+  function html(entry,key='body',legacy=false,editing=false){
+    if(entry?.rich?.[key])return clean(entry.rich[key],legacy?node=>renderImage(node,entry,editing):null);
     const raw=entry?.[key]||'';
     if(legacy&&raw)return markdown(raw);
     return htmlText(raw).replaceAll('\n','<br>');
   }
   function field(key,label,entry,placeholder='',legacy=false){
     const id='writing-'+(++serial);
-    const value=html(entry,key,legacy);
+    const value=html(entry,key,legacy,true);
     const attrs='aria-description="Type @ for projects or # for cards" aria-label="'+htmlText(label||placeholder)+'" placeholder="'+htmlText(placeholder)+'"';
     const control='<input type="hidden" id="'+id+'" value="'+htmlText(value)+'"><trix-editor class="richText" input="'+id+'" '+attrs+'></trix-editor>';
     return '<div class="writer" data-field="'+key+'">'+(label?'<b>'+htmlText(label)+'</b>':'')+'<div class="paper">'+control+'</div></div>';
@@ -61,7 +111,11 @@ const Writing=(()=>{
       editor.editorController?.render();
       const text=editor.editor.getDocument().toString();
       values[key]=text.replaceAll('\uFFFC','').trim();
-      rich[key]=values[key]?clean(hidden.value):'';
+      if(box.closest('.documentEditor')){
+        const images=new Map();
+        rich[key]=documentMarkup(editor,images);
+        values.images=[...images.values()];
+      }else rich[key]=values[key]?clean(hidden.value):'';
     }
     if(Object.keys(rich).length)values.rich=rich;
     return values;
@@ -72,7 +126,23 @@ const Writing=(()=>{
     if(paste.type==='text/html')paste.html=clean(paste.html);
     if(paste.type==='text/plain')paste.string=paste.string.replaceAll('\uFFFC','');
   });
-  document.addEventListener('trix-file-accept',e=>e.preventDefault());
-  document.addEventListener('trix-attachment-add',e=>e.attachment.remove());
-  return {html,field,read,clean};
+  document.addEventListener('trix-file-accept',e=>{
+    if(!e.target.closest('.documentEditor'))return e.preventDefault();
+    if(isImage(e.file.name)&&e.file.size&&e.file.size<=25*1024*1024)return;
+    e.preventDefault();
+    toast('Use a PNG, JPEG, GIF, WebP, AVIF or BMP image up to 25 MiB.');
+  });
+  document.addEventListener('trix-attachment-add',e=>{
+    const a=e.attachment;
+    if(!e.target.closest('.documentEditor'))return a.remove();
+    const existing=drafts.get(a.getAttribute('imageId'));
+    if(existing&&existing.url===a.getURL())return;
+    const file=a.getFile();
+    if(!file||!isImage(file.name))return a.remove();
+    const id='inline-'+uid(),url=a.getPreviewURL()||URL.createObjectURL(file);
+    drafts.set(id,{title:file.name,file,url});
+    a.setAttributes({imageId:id,url,previewable:true});
+    markDirty();
+  });
+  return {html,field,read,clean,isImage,uploads,clearImages,documentMarkup};
 })();

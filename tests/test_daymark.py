@@ -46,8 +46,10 @@ def fixture_msg():
 
 
 class Request:
-    def __init__(self, path, body, rev, origin, method=None):
+    def __init__(self, path, body, rev, origin, method=None, content_type=None):
         headers = f'Host: 127.0.0.1:8123\r\nX-Daymark: local\r\nOrigin: {origin}\r\n'
+        if content_type:
+            headers += f'Content-Type: {content_type}\r\n'
         method = method or ('POST' if body else 'GET')
         wire = f'{method} /{path} HTTP/1.0\r\n{headers}Content-Length: {len(body)}\r\nIf-Match: {rev}\r\n\r\n'
         self.input = BytesIO(wire.encode() + body)
@@ -78,7 +80,8 @@ class DaymarkTest(unittest.TestCase):
 
     def test_assets(self):
         for path in ['', 'style.css', 'app.js', 'mark.svg', 'trix.css', 'trix.js', 'Trix-LICENSE.txt',
-                     'writing.js', 'hill.js', 'inter.woff2', 'home.js', 'home.css', 'controls.js', 'editors.js', 'menus.js', 'day.js']:
+                     'writing.js', 'hill.js', 'inter.woff2', 'home.js', 'home.css', 'controls.js', 'editors.js', 'menus.js', 'day.js',
+                     'pins.css', 'pins.js']:
             self.assertTrue(self.request(path))
         self.request('test.sqlite3', status=404)
         self.request('state', status=403, origin='https://other.invalid')
@@ -337,10 +340,65 @@ class DaymarkTest(unittest.TestCase):
         self.assertIn(b'Content-Disposition: inline;',headers('preview/test-pdf'))
         self.assertIn(b'Content-Disposition: attachment;',headers('download/test-pdf'))
         self.assertEqual(self.request('preview/test-pdf'),self.request('download/test-pdf'))
+        self.assertEqual(self.request('preview/test-pdf/Two%20pages.pdf'),self.request('download/test-pdf'))
+        self.request('preview/test-pdf/other.pdf',status=404)
         response = self.request('upload/site/broken.pdf',b'No PDF')
         key = response['data']['projects'][0]['files'][0]['id']
         self.request('preview/'+key,status=415)
         self.assertEqual(self.request('download/'+key),b'No PDF')
+
+    def test_preview_formats(self):
+        samples = [
+            ('example.PNG', b'\x89PNG\r\n\x1a\n', 'image/png'),
+            ('photo.jpeg', b'\xff\xd8\xff', 'image/jpeg'),
+            ('loop.gif', b'GIF89a', 'image/gif'),
+            ('still.webp', b'RIFF1234WEBP', 'image/webp'),
+            ('small.avif', b'1234ftypavif', 'image/avif'),
+            ('drawing.bmp', b'BM', 'image/bmp'),
+            ('invalid.png', b'<html>', None),
+            ('invalid.jpg', b'GIF89a', None),
+            ('drawing.svg', b'<svg></svg>', None),
+            ('notes.txt', b'GIF87a', None),
+        ]
+        for rev,(name,content,mime) in enumerate(samples):
+            with self.subTest(name=name):
+                result = self.request('upload/site/'+name, content, rev=rev)
+                key = result['data']['projects'][0]['files'][0]['id']
+                self.assertEqual(self.request('download/'+key),content)
+                if not mime:
+                    self.request('preview/'+key,status=415)
+                    continue
+                req = Request('preview/'+key,b'',0,self.server.url)
+                app['Handler'](req, ('127.0.0.1',123), self.server)
+                headers,body = bytes(req.output).split(b'\r\n\r\n',1)
+                self.assertIn(b'Content-Type: '+mime.encode(),headers)
+                self.assertIn(b'Content-Disposition: inline;',headers)
+                self.assertIn(b'X-Content-Type-Options: nosniff',headers)
+                self.assertEqual(body,content)
+
+    def test_document_owns_images(self):
+        data = self.request('state')['data']
+        image_id = 'inline-'+'a'*32
+        data['projects'][0]['docs'][0]['images'] = [dict(id=image_id,title='Notes.png')]
+        self.request('state',json.dumps(data).encode(),status=400)
+        # A document and all its images must be saved or rejected together.
+        content = b'\x89PNG\r\n\x1a\n\x00\xff\r\n'
+        def submit(payload,rev,status):
+            body = (b'--daymark\r\nContent-Disposition: form-data; name="workspace"\r\n\r\n'
+                    +json.dumps(data).encode()+b'\r\n--daymark\r\nContent-Disposition: form-data; name="'
+                    +image_id.encode()+b'"; filename="image"\r\n\r\n'+payload+b'\r\n--daymark--\r\n')
+            req = Request('state',body,rev,self.server.url,content_type='multipart/form-data; boundary=daymark')
+            app['Handler'](req, ('127.0.0.1',123), self.server)
+            self.assertEqual(int(req.output.split()[1]),status)
+        submit(b'not an image',0,400)
+        submit(content,99,409)
+        self.request('preview/'+image_id,status=404)
+        submit(content,0,200)
+        self.assertEqual(self.request('preview/'+image_id),content)
+        self.initialize(self.path)
+        self.assertEqual(self.request('download/'+image_id),content)
+        self.request('delete-project/site',json.dumps({'name':'My project'}).encode(),rev=1)
+        self.request('preview/'+image_id,status=404)
 
     def test_existing_workspace_upgrade(self):
         state = self.request('state')['data']

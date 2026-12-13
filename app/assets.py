@@ -7,6 +7,7 @@ APP_FILES = (
     'index.html', 'style.css', 'mark.svg', 'app.js', 'hill.js',
     'motion.js', 'navigation.js', 'writing.js', 'references.js', 'checkins.js',
     'checklist.js', 'theme.css', 'home.js', 'home.css', 'controls.js', 'editors.js', 'menus.js', 'day.js',
+    'pins.js', 'pins.css',
 )
 DEPENDENCIES = {
     'inter': ('inter.woff2', 'Inter-LICENSE.txt'),

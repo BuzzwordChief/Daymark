@@ -71,7 +71,7 @@ const Home=(()=>{
       if(p.created)add({modified:p.created},'projects','Created',p.name,'',()=>go(1,p));
     }
     for(const owner of [db,...active]){
-      for(const c of owner.checks)add(c,'Check-ins','Answered',c.title||'Check-in',owner.name||'Global',()=>Checkins.open(owner,c));
+      for(const c of owner.checks)add(c,'Check-ins','Answered',c.title||'Check-in',owner.name||pages[4],()=>Checkins.open(owner,c));
     }
     return events.sort((a,b)=>b.at-a.at);
   }
@@ -136,7 +136,7 @@ const Home=(()=>{
         <div class="homeActions">
           <button id="newproject" data-key="N" aria-label="New project">${icon('plus',21)}<span>New project</span></button>
           <button id="day" aria-label="My day">${icon('date',19)}<span>My day</span></button>
-          <button id="global" aria-label="Global check-ins">${icon('Check-ins',20)}<span>Global check-ins</span></button>
+          <button id="global" aria-label="${pages[4]}">${icon('Check-ins',20)}<span>${pages[4]}</span></button>
         </div>
         ${control('keys','Keyboard shortcuts','keyboard','icon','?')}
       </section>

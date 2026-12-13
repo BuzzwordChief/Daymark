@@ -2,14 +2,16 @@
 
 Run with Python 3.13, Playwright and Chrome. All writes use a disposable workspace.
 """
+from base64 import b64decode
 from pathlib import Path
+from urllib.parse import unquote
 import subprocess
 import sys
 import tempfile
 
 from playwright.sync_api import sync_playwright, expect
 
-from fixtures import ARCHIVE, load_app, seed
+from fixtures import ARCHIVE, load_app, seed, two_page_pdf
 
 
 def verify(browser, url):
@@ -91,7 +93,7 @@ def verify(browser, url):
     click('.doc:has-text("Two pages.pdf")')
     trail('site/file/test-pdf','iframe.nativePDF')
     expect(page.locator('.nativePDF')).to_have_attribute('src','/preview/test-pdf')
-    expect(page.locator('.nativeActions a')).to_have_attribute('target','_blank')
+    expect(page.get_by_role('link', name='Open in new tab')).to_have_attribute('target','_blank')
     page.go_back()
     trail('site/docs/files','[data-tab=Files][aria-pressed=true]')
     page.go_forward()
@@ -151,6 +153,7 @@ def verify(browser, url):
     trail('site/board','#reset')
     expect(page.locator('#reset')).to_contain_text('homepage')
     click('#home')
+    click('#pinToggle')
     click('.openPin')
     page.go_back()
     trail('projects','.projectTile')
@@ -273,6 +276,7 @@ def verify_review(browser, url):
     assert page.evaluate('db.pins') == before
     click('#create')
     page.fill('[name=quickTitle]', 'Unsaved quick capture')
+    click('#pinToggle')
     click('.unpin')
     expect(loc('.openPin')).to_have_count(1)
     expect(loc('[name=quickTitle]')).to_have_value('Unsaved quick capture')
@@ -452,7 +456,7 @@ def verify_graph_and_filters(browser, url):
     expect(loc('.card')).to_have_count(7)
     loc('[name=q]').fill('Later')
     expect(loc('[data-lane="-1"] .cardOpen')).to_be_visible()
-    loc('h1').click()
+    loc('.projecthead').click(position={'x':3,'y':5})
     expect(loc('#filters')).to_be_hidden()
     expect(page).to_have_url(url+'#site/board')
     assert page.evaluate('history.length')==before
@@ -588,7 +592,7 @@ def verify_popovers(browser, url):
     assert bounds['x']>=0 and bounds['x']+bounds['width']<=360
     assert bounds['y']>=0 and bounds['y']+bounds['height']<=620
     assert page.evaluate('document.getAnimations().length') == 0
-    click('.projecthead h1')
+    loc('.projecthead').click(position={'x':3,'y':5})
     expect(pop).to_have_count(0)
     page.set_viewport_size({'width':1150,'height':750})
 
@@ -674,6 +678,191 @@ def verify_popovers(browser, url):
     assert not errors, errors
     page.close()
     print('Scope and column popups, drafts and direct menu navigation passed:', url)
+
+
+def verify_files(browser, url):
+    """Preview a named upload and keep inline images owned by the document."""
+    page = browser.new_page(viewport={'width': 1350,'height': 850}, reduced_motion='reduce')
+    page.set_default_timeout(5000)
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    loc = page.locator
+    page.goto(url+'#site/docs')
+    loc('#upload').wait_for()
+    png = page.evaluate("""() => {
+      const canvas=document.createElement('canvas');
+      canvas.width=180; canvas.height=90;
+      return canvas.toDataURL('image/png').split(',')[1];
+    }""")
+    name = 'Design #1 & café.PNG'
+    data = b64decode(png)
+    loc('#uploads').set_input_files(dict(name=name,mimeType='image/png',buffer=data))
+    loc('.imageThumb img').evaluate('img=>img.decode()')
+    loc('[data-tab=Files]').click()
+    loc('.imageTile').click()
+    expect(loc('.dimensions')).to_contain_text('180 × 90')
+    assert loc('.nativeImage').evaluate('img=>img.naturalWidth===180')
+
+    def check_actions(mime, name, data):
+        link = page.get_by_role('link', name='Open in new tab')
+        download = page.get_by_role('link', name='Download')
+        for action in (link,download):
+            expect(action).to_have_text('')
+            expect(action.locator('svg')).to_be_visible()
+        with page.expect_popup() as popup:
+            link.click()
+        tab = popup.value
+        tab.wait_for_load_state('load')
+        assert tab.evaluate('document.contentType')==mime
+        assert unquote(tab.url).endswith('/'+name)
+        tab.close()
+        with page.expect_download() as result:
+            download.click()
+        assert result.value.suggested_filename==name
+        assert result.value.path().read_bytes()==data
+
+    check_actions('image/png',name,data)
+    page.go_back()
+    expect(loc('[data-tab=Files]')).to_have_attribute('aria-pressed','true')
+    loc('.doc:has-text("Two pages")').click()
+    check_actions('application/pdf','Two pages.pdf',two_page_pdf())
+    page.go_back()
+    loc('#create').click()
+    loc('[name=title]').fill('Working sketches')
+    editor = loc('trix-editor')
+    expect(page.get_by_role('button',name='Insert image')).to_be_visible()
+    editor.click()
+
+    def insert(method):
+        editor.evaluate("""(el,[method,png])=>{
+          const transfer=new DataTransfer();
+          const bytes=Uint8Array.from(atob(png),c=>c.charCodeAt(0));
+          transfer.items.add(new File([bytes],'Draft #1.png',{type:'image/png'}));
+          const {x,y}=el.getBoundingClientRect();
+          const opts={bubbles:true,cancelable:true};
+          el.dispatchEvent(method==='drop'
+            ?new DragEvent('drop',{...opts,clientX:x+10,clientY:y+21,dataTransfer:transfer})
+            :new ClipboardEvent('paste',{...opts,clipboardData:transfer}));
+        }""",[method,png])
+
+    insert('drop')
+    editor.locator('img').evaluate('img=>img.decode()')
+    editor.locator('img').click()
+    editor.locator('textarea:not(.trix-autoresize-clone)').fill('First <draft>')
+    loc('[name=title]').click()
+    assert page.evaluate('sheet.dirty')
+    assert len(page.request.get(url+'state').json()['data']['projects'][0]['docs'])==1
+    page.route('**/state', lambda r:r.fulfill(status=409,json='Retry save'),times=1)
+    loc('footer .primary').click()
+    expect(loc('#toast')).to_have_text('Retry save')
+    expect(editor.locator('img')).to_be_visible()
+    loc('footer .primary').click()
+    expect(loc('.documents')).to_be_visible()
+    loc('[data-tab=Documents]').click()
+    loc('.doc:has-text("Working sketches")').click()
+    image = loc('.readDoc img')
+    image.evaluate('img=>img.decode()')
+    expect(loc('.readDoc figcaption')).to_have_text('First <draft>')
+    first = image.get_attribute('src')
+    assert page.request.get(url+first[1:]).body()==data
+    assert 'blob:' not in page.evaluate('JSON.stringify(db)')
+    assert page.evaluate('project.files.length')==2
+    loc('#editDoc').click()
+    editor.locator('img').evaluate('img=>img.decode()')
+    assert not page.evaluate('sheet.dirty')
+    editor.focus()
+    editor.evaluate('el=>el.editor.setSelectedRange([1,1])')
+    page.keyboard.press('Enter')
+    page.keyboard.insert_text('Second version')
+    insert('paste')
+    expect(editor.locator('img')).to_have_count(2)
+    loc('footer .primary').click()
+    expect(loc('.readDoc img')).to_have_count(2)
+    page.reload()
+    expect(loc('.readDoc')).to_contain_text('Second version')
+    expect(loc('.readDoc figcaption')).to_have_text('First <draft>')
+    expect(loc('.readDoc img')).to_have_count(2)
+    second=loc('.readDoc img').last.get_attribute('src')
+    loc('#editDoc').click()
+    for _ in range(2):
+        editor.locator('img').first.click()
+        editor.locator('[data-trix-action="remove"]').click()
+    expect(editor.locator('img')).to_have_count(0)
+    loc('footer .primary').click()
+    expect(loc('.readDoc')).to_contain_text('Second version')
+    for src in (first,second):
+        assert page.request.get(url+src[1:]).status==404
+    assert not errors,errors
+    page.close()
+    print('Image and PDF previews, downloads, dropping, pasting and removing images passed:', url)
+
+
+def verify_stack(browser, url):
+    page = browser.new_page(viewport={'width': 1650,'height': 830})
+    page.set_default_timeout(5000)
+    errors=[]
+    page.on('pageerror',lambda e: errors.append(str(e)))
+    loc=page.locator
+    page.goto(url+'#site/overview')
+    expect(loc('#home')).to_have_text('All projects')
+    width=loc('main').bounding_box()['width']
+    for tab in (0,2,3,1):
+        loc(f'[data-go="{tab}"]').click()
+        assert loc('main').bounding_box()['width']==width
+    loc('.projecthead h1 button').click()
+    expect(loc('[name=name]')).to_be_focused()
+    assert page.evaluate('document.activeElement.selectionEnd')==len('My project')
+    page.keyboard.press('Escape')
+    expect(loc('#addScope')).to_be_visible()
+    toggle=loc('#pinToggle')
+    expect(toggle).to_have_attribute('aria-expanded','false')
+    assert loc('.pinTabs').evaluate('el=>el.inert')
+    toggle.hover()
+    expect(toggle).to_have_attribute('aria-expanded','true')
+    loc('.openPin').first.hover()
+    expect(loc('.pinPaper').first).to_have_css('scale','1.075')
+    page.mouse.move(550,85)
+    expect(toggle).to_have_attribute('aria-expanded','false')
+    page.keyboard.press('Tab')
+    toggle.focus()
+    toggle.press('ArrowUp')
+    expect(loc('.openPin').first).to_be_focused()
+    page.keyboard.press('ArrowUp')
+    expect(loc('.openPin').last).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(toggle).to_be_focused()
+    expect(toggle).to_have_attribute('aria-expanded','false')
+    loc('#home').click()
+    expect(loc('#global')).to_have_text('My check-ins')
+    loc('[data-project="ops"] .projectLink').click()
+    for tab in (1,0):
+        loc(f'[data-go="{tab}"]').click()
+        hint=loc('[data-lane="0"] .laneHint')
+        expect(hint).to_be_visible()
+        loc('#create').click()
+        expect(hint).to_be_hidden()
+        page.keyboard.press('Escape')
+        expect(hint).to_be_visible()
+    loc('#create').click()
+    loc('#inlineCard input').fill('First idea')
+    loc('#inlineCard input').press('Enter')
+    expect(loc('.cardOpen')).to_have_text('First idea')
+    expect(hint).to_be_hidden()
+    assert not errors,errors
+    page.close()
+    mobile=browser.new_page(viewport={'width':320,'height':600},has_touch=True,reduced_motion='reduce')
+    mobile.goto(url+'#site/overview')
+    mobile.locator('#pinToggle').wait_for()
+    mobile.evaluate('()=>{db.pins=project.cards.map(c=>c.id);drawPins()}')
+    mobile.tap('#pinToggle')
+    expect(mobile.locator('#pinToggle')).to_have_attribute('aria-expanded','true')
+    assert mobile.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    mobile.locator('.openPin').last.tap()
+    expect(mobile.locator('#editCard')).to_be_visible()
+    mobile.go_back()
+    expect(mobile.locator('#pinToggle')).to_have_attribute('aria-expanded','false')
+    mobile.close()
+    print('Pin stack, project navigation and empty column hints passed:', url)
 
 
 def verify_workflows(browser, url):
@@ -1218,6 +1407,8 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel='chrome',headless=True)
         try:
+            run_checks(browser, verify_files)
+            run_checks(browser, verify_stack)
             run_checks(browser, verify_workflows)
             run_checks(browser, verify_popovers)
             run_checks(browser, verify_project_lifecycle)

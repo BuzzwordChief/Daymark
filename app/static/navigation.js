@@ -3,7 +3,7 @@
 // closures, message bodies, editor HTML or file bytes. Re-read records on Back.
 // Preserve page numbers in existing browser histories.
 const slugs={0:'board',1:'overview',2:'check-ins',3:'docs',4:'global-check-ins',5:'my-day',6:'projects',7:'completed-projects'};
-const pages={0:'Board',1:'Overview',2:'Check-ins',3:'Docs',4:'Global check-ins',5:'My day',6:'All projects',7:'Completed projects'};
+const pages={0:'Board',1:'Overview',2:'Check-ins',3:'Docs',4:'My check-ins',5:'My day',6:'All projects',7:'Completed projects'};
 let afterReturn='',view=null, docsTab='All', entryNumber=0, restoring=false;
 const tabNames=['All','Documents','Emails','Files'];
 const popupRoutes=new Set(['column','new-column','edit-scope','new-scope']);

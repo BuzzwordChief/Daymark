@@ -153,7 +153,7 @@ const tools = [
 const toolIcon=(n,size=21)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="#262721" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${tools[n]}</svg>`;
 Object.assign(shape,{
   star:'<path d="m12 2 3.2 6.4 7.1 1-5.15 5 .99 7L12 18l-6.3 3.4 1.15-7-5.15-5 7.1-1z" fill="currentColor"/>',
-  home:'<path d="m2 11 10-9 10 9M5 9v12h5v-7h4v7h5V9"/>',
+  home:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   shrink:'<path d="M21 10h-7V3m0 7 7-7M3 14h7v7m0-7-7 7"/>',
   columnPlus:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18m3-9h6m-3-3v6"/>',
   keyboard:'<rect x="1" y="5" width="22" height="14" rx="3"/><path d="M5 9h.01M8.5 9h.01M12 9h.01M15.5 9h.01M19 9h.01M6.5 12h.01M10 12h.01M13.5 12h.01M17 12h.01M8 15h8"/>',
@@ -162,7 +162,8 @@ Object.assign(shape,{
   sun:'<circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/>',
   history:'<path d="M3 10a9 9 0 1 1 2 8M3 4v6h6m3-3v5l3 2"/>',
   expand:'<path d="M14 4h6v6m0-6-7 7M4 14v6h6m-6 0 7-7"/>',
-  open:'<path d="M5 19 19 5M6 5h13v13"/>',
+  open:'<path d="M14 3h7v7m0-7L10 14M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>',
+  image:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/>',
   lean:'<path d="m9 6 6 6-6 6"/>',
   back:'<path d="m15 6-6 6 6 6"/>',
   help:'<circle cx="12" cy="12" r="9"/><path d="M9 10a3 3 0 1 1 5 2q-2 1-2 2m0 3h.01"/>'
@@ -223,6 +224,7 @@ async function commit(change,{path='/state',body=null,keepBindings=false,onError
   try {
     change();
     autoArchive();
+    if(body instanceof FormData)body.set('workspace',new Blob([JSON.stringify(db)],{type:'application/json'}));
     const res=await fetch(path,{method:'POST',headers:{'X-Daymark':'local','If-Match':rev},body:body??JSON.stringify(db)});
     if(!res.ok){
       const reason=await res.json().catch(()=>null);
@@ -251,9 +253,9 @@ async function commit(change,{path='/state',body=null,keepBindings=false,onError
     return false;
   } finally {busy=false;}
 }
-async function save(change,message){
+async function save(change,message,options){
   const before=view;
-  if(!await commit(change))return false;
+  if(!await commit(change,options))return false;
   sheet.dirty=false;
   if(before?.kind==='new-project'){
     view=null;closeSheet();remember();paint();
@@ -325,7 +327,7 @@ function render(day){
   document.title=pages[page]+' · '+(page<4?project.name+' · ':'')+'Daymark';
   const home=page===6&&!view;
   $('header').innerHTML=`<div class="topbar">
-    ${home?'':control('home','All projects','home','round','Shift H')}
+    ${home?'':`<button id="home" aria-label="All projects" data-hint="All projects" data-key="Shift H">${icon('home',18)}<span>All projects</span></button>`}
     <button id="launcher" aria-haspopup="dialog" aria-expanded="false" aria-controls="jump" aria-label="Daymark quick menu" data-hint="Search or jump" data-key="J">
       <img src="mark.svg" width="36" alt="">Daymark${icon('down',17)}
     </button>
@@ -342,8 +344,7 @@ function render(day){
   main.className=page===0?'wide':page===6?'index':page>=4?'personal':'';
   main.innerHTML=page<4?`<div class="projecthead">
     <button id="status"></button>
-    <h1>${esc(project.name)}</h1>
-    ${control('editProject','Edit project','pencil')}
+    <h1><button id="editProject" data-hint="Edit project details" aria-label="Edit project ${esc(project.name)}">${esc(project.name)}</button></h1>
     <nav aria-label="Project">${[1,0,2,3].map(i=>`<button data-go="${i}">${toolIcon(i)}${pages[i]}</button>`).join('')}</nav>
   </div><div class="content"></div>`:`${home?'':`<div class="personalhead"><h1>${pages[page]}</h1></div>`}<div class="content"></div>`;
   if(page<4){
@@ -404,7 +405,7 @@ function upcoming(single){
       const {due,next}=Checkins.state(p,s);
       const day=due||next;
       if(day&&day<=iso(6))rows.push({
-        day,title:s.title,subtitle:p===db?'Global check-in':p.name+' · Check-in',
+        day,title:s.title,subtitle:p===db?pages[4]:p.name+' · Check-in',
         check:true,open:()=>due?Checkins.open(p,null,s):go(p===db?4:2,p===db?project:p)
       });
     }
@@ -429,71 +430,8 @@ function agendaPreview(rows){
     <span>${when(row.day)} · ${esc(row.title)}</span>${rows.length>1?`<em>+${rows.length-1}</em>`:''}${icon('down',16)}</summary>
     ${agendaHTML(rows)}</details>`;
 }
-const pins=$('#pins');
 const allCards=(projects=db.projects)=>projects.flatMap(p=>p.cards.map(c=>({p,c})));
 const findCard=id=>allCards().find(pair=>pair.c.id===id);
-function visiblePins(){
-  // Keep the original order in SQLite so reopening restores pins in place.
-  const wanted=new Set(db.pins),matches=new Map();
-  if(!wanted.size)return [];
-  for(const p of activeProjects()){
-    for(const c of p.cards)if(wanted.has(c.id))matches.set(c.id,{p,c});
-  }
-  return db.pins.map(id=>matches.get(id)).filter(Boolean);
-}
-let collapsedPins=false;
-function pinButton(c){
-  const on=db.pins.includes(c.id),label=on?'Unpin card':'Pin to bottom';
-  return `<button type="button" class="pinBtn" data-pin="${c.id}" aria-pressed="${on}" aria-label="${label}" data-hint="${label}" data-key="P">${icon('pin',17)}</button>`;
-}
-async function togglePin(id){
-  if(busy||editHills){toast('Finish the current change before changing pins.');return}
-  const on=db.pins.includes(id);
-  const expanded=!pins.hidden&&!pins.classList.contains('shut');
-  const ok=await commit(()=>{db.pins=on?db.pins.filter(n=>n!==id):[id,...db.pins]},{keepBindings:true});
-  if(!ok){drawPins(expanded);return}
-  collapsedPins=false;
-  for(const button of $$('.pinBtn[data-pin="'+id+'"]')){
-    const label=on?'Pin to bottom':'Unpin card';
-    button.setAttribute('aria-pressed',String(!on));
-    button.setAttribute('aria-label',label);
-    button.dataset.hint=label;
-  }
-  drawPins(expanded);
-  animatePin(id);
-  toast(on?'Unpinned':isComplete(findCard(id).p)?'Pin saved for when you reopen the project':'Pinned to the bottom');
-}
-function drawPins(expanded=false){
-  const entries=visiblePins();
-  const shut=!expanded&&(collapsedPins||!!(sheet.open||view||editHills)||window.matchMedia?.('(max-width: 640px)').matches);
-  pins.className=shut?'shut':'';
-  pins.innerHTML=`<button id="pinToggle" aria-expanded="${!shut}" title="Show or hide pinned cards">${icon('pin',18)}Pinned <b>${entries.length}</b></button>
-    <div class="pinTabs">${entries.map(({p,c})=>`<div class="pinTab">
-      <button class="openPin" title="${esc(p.name+' · '+c.title)}" data-id="${c.id}"><small>${esc(p.name)}</small><b>${esc(c.title)}</b></button>
-      <button class="unpin" title="Unpin" aria-label="Unpin ${esc(c.title)}" data-id="${c.id}">${icon('x',15)}</button></div>`).join('')}</div>`;
-  pins.hidden=!entries.length;
-  $('#pinToggle').onclick=()=>{
-    const shut=pins.classList.toggle('shut');
-    if(!sheet.open&&!editHills)collapsedPins=shut;
-    $('#pinToggle').setAttribute('aria-expanded',String(!shut));
-    if(!shut)animateList($('.pinTabs'));
-  };
-  $$('.openPin').forEach(b=>b.onclick=()=>{
-    const {c,p}=findCard(+b.dataset.id);viewCard(c,p);
-  });
-  $$('.unpin').forEach(b=>b.onclick=()=>togglePin(+b.dataset.id));
-  pins.ondragover=e=>{if(dragged){e.preventDefault();pins.classList.add('pinTarget')}};
-  pins.ondragleave=()=>pins.classList.remove('pinTarget');
-  pins.ondrop=e=>{
-    if(!dragged)return;
-    e.preventDefault();e.stopPropagation();
-    const id=+dragged.dataset.id;
-    dragged.classList.remove('dragging');dragged=null;
-    $$('.lane.target,.card.insert').forEach(el=>el.classList.remove('target','insert'));
-    pins.classList.remove('pinTarget');
-    if(!db.pins.includes(id))togglePin(id);else drawPins(true);
-  };
-}
 document.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.isComposing||QuickEdit.active)return;
   const key=e.key.toLowerCase(),typing=e.target.closest('input,textarea,select,trix-editor,[contenteditable]');
@@ -540,6 +478,7 @@ document.addEventListener('keydown',e=>{
 function closeSheet(){
   if(!sheet.open)return;
   References.close();
+  Writing.clearImages();
   sheet.open=false;
   sheet.hidden=true;
   sheet.className='';
@@ -552,7 +491,21 @@ function closeSheet(){
 function cancelSheet(){back()}
 function markDirty(){if(sheet.editable)sheet.dirty=true}
 sheet.oninput=markDirty;
-sheet.addEventListener('trix-change',markDirty);
+// Trix loading a saved image's pixel dimensions isn't a document edit.
+sheet.addEventListener('trix-initialize',({target})=>{
+  if(!sheet.matches('.documentEditor'))return;
+  target.initialMarkup=Writing.documentMarkup(target);
+  const attach=$('[data-trix-action="attachFiles"]',sheet);
+  attach.removeAttribute('title');
+  attach.setAttribute('aria-label','Insert image');
+  attach.dataset.hint='Insert image';
+  attach.innerHTML=icon('image',17);
+});
+sheet.addEventListener('trix-change',({target})=>{
+  if(sheet.dirty||!sheet.editable)return;
+  if(target.initialMarkup!==undefined&&target.initialMarkup===Writing.documentMarkup(target))return;
+  markDirty();
+});
 function pageForm(title, content, submit, action='Save', extra='', cls='') {
   closeMenu();
   document.title=title+' · '+(page<4?project.name+' · ':'')+'Daymark';
@@ -615,7 +568,10 @@ function drawProjectForm(create) {
       Object.assign(project,{name:name.trim(),description:description.trim()});
     },create?'Project created':'Project updated');
   },create?'Create project':'Save',create?'':removeButton('Delete project'));
-  if(!create)$('#delete').onclick=deleteProject;
+  if(!create){
+    $('input[name=name]',sheet).select();
+    $('#delete').onclick=deleteProject;
+  }
 }
 async function deleteProject(){
   const {id,name}=project;
@@ -1210,16 +1166,31 @@ function library(p){
 }
 function docBadge(kind,f){
   if(kind==='Documents')return toolIcon(3,34);
+  if(kind==='Files'&&Writing.isImage(f.title))return icon('image',27);
   if(kind==='Emails')return `<svg width="35" height="35" viewBox="0 0 32 32" stroke="#262721" stroke-width="2.1" stroke-linejoin="round"><rect x="2" y="6" width="28" height="21" rx="3" fill="#ffda74"/><path d="M3 8l13 10L29 8" fill="#ffedb9"/></svg>`;
   const pdf=f.title.toLowerCase().endsWith('.pdf');
   return `<svg width="34" height="35" viewBox="0 0 32 32" stroke="#262721" stroke-width="2" stroke-linejoin="round"><path fill="${pdf?'#ff8b76':'#90caff'}" d="M5 2h15l7 7v21H5z"/><path d="M19 2v8h8" fill="#fff"/><text x="16" y="23" text-anchor="middle" stroke="none" fill="#25261f" font-size="8" font-weight="830">${pdf?'PDF':'FILE'}</text></svg>`;
 }
 function drawFile(f){
-  const pdf=/\.pdf$/i.test(f.title);
-  pageForm(f.title,`<div class="between fileActions"><div class="row">${docBadge('Files',f)}<small>${bytes(f.size)} · Added ${date(f.date,true)}</small></div>
-    <a class="btn" href="${entryURL('download',f.id)}" download="${esc(f.title)}">${icon('download',16)}Download</a></div>
-    ${pdf?`<div class="nativeActions"><a class="link" href="${entryURL('preview',f.id)}" target="_blank" rel="noopener">Open in new tab ${icon('open',15)}</a></div>
-      <iframe class="nativePDF" title="${esc(f.title)}" src="${entryURL('preview',f.id)}"></iframe>`:''}<footer>${removeButton()}</footer>`,null,'','','filePage'+(pdf?' pdfPage':''));
+  const pdf=/\.pdf$/i.test(f.title),image=Writing.isImage(f.title);
+  const url=entryURL('preview',f.id),original=url+'/'+encodeURIComponent(f.title);
+  const preview=pdf?`<iframe class="nativePDF" title="${esc(f.title)}" src="${url}"></iframe>`:
+    image?`<div class="imageStage"><img class="nativeImage" src="${url}" alt="${esc(f.title)}"></div>`:'';
+  pageForm(f.title,`<div class="between fileActions">
+    <div class="row">${docBadge('Files',f)}<small><span class="dimensions"></span>${bytes(f.size)} · Added ${date(f.date,true)}</small></div>
+    <div class="actions">
+      ${preview?`<a class="round" href="${original}" target="_blank" rel="noopener noreferrer" aria-label="Open in new tab" data-hint="Open in new tab">${icon('open',19)}</a>`:''}
+      <a class="round" href="${entryURL('download',f.id)}" download="${esc(f.title)}" aria-label="Download" data-hint="Download">${icon('download',20)}</a>
+    </div></div>
+    ${preview}<footer>${removeButton()}</footer>`,null,'','','filePage'+(preview?' previewPage':''));
+  if(image){
+    const img=$('.nativeImage',sheet),size=$('.dimensions',sheet),open=$('a[target]',sheet);
+    img.onload=()=>{size.textContent=img.naturalWidth+' × '+img.naturalHeight+' · '};
+    img.onerror=()=>{
+      open.hidden=true;
+      img.replaceWith('Unable to preview this image. You can still download the original.');
+    };
+  }
   $('#delete').onclick=()=>remove('file',()=>project.files=project.files.filter(item=>item!==f));
 
 }
@@ -1235,12 +1206,21 @@ function docs(el){
     ${entries.every(e=>e.kind==='Documents')?`<button class="docDrop" id="chooseFiles">${icon('upload',21)}Drop files or Outlook messages here · 25 MB per file</button>`:''}`;
   function show(tab){
     const visible=entries.filter(v=>tab==='All'||tab===v.kind);
-    $('.documents').innerHTML=visible.map(({item:d,kind})=>`<button class="panel doc">
+    $('.documents').innerHTML=visible.map(({item:d,kind})=>{
+      if(kind==='Files'&&Writing.isImage(d.title))return `<button class="panel doc imageTile">
+        <span class="imageThumb">${icon('image',28)}<img loading="lazy" decoding="async" src="${entryURL('preview',d.id)}" alt=""></span>
+        <h3>${esc(d.title)}</h3><small>${bytes(d.size)} · ${when(d.date)}</small></button>`;
+      return `<button class="panel doc">
       <span class="between">${docBadge(kind,d)}<small>${kind==='Emails'?'Email':kind==='Files'?(/\.pdf$/i.test(d.title)?'PDF':'File'):'Document'}</small></span>
       <h3>${esc(d.title)}</h3>
       <p>${esc(kind==='Files'?bytes(d.size):kind==='Emails'?d.sender:d.rich?.body?d.body:d.body.replace(/[#*]/g,''))}</p>
       <small>${kind==='Documents'?'Edited':kind==='Files'?'Uploaded':'Imported'} ${when(d.date).replace(/Today|Yesterday/g,m=>m.toLowerCase())}</small>
-      </button>`).join('')||'<p class="empty">No '+(tab==='All'?'items':tab.toLowerCase())+' here yet.</p>';
+      </button>`;
+    }).join('')||'<p class="empty">No '+(tab==='All'?'items':tab.toLowerCase())+' here yet.</p>';
+    $$('.imageThumb img').forEach(img=>{
+      img.onload=()=>img.previousElementSibling.remove();
+      img.onerror=()=>img.remove();
+    });
     $$('.documents .doc').forEach((b,i)=>b.onclick=visible[i].open);
   }
   $$('[data-tab]').forEach(b=>b.onclick=()=>{
@@ -1254,21 +1234,43 @@ function docs(el){
 function drawDocument(doc,edit=false){
   const links=doc?project.cards.filter(c=>c.doc===doc.id):[];
   if(doc&&!edit){
-    pageForm(doc.title,`<div class="between"><small>Edited ${date(doc.date,true)}</small>
-      ${control('editDoc','Edit document','pencil')}</div>
+    pageForm(doc.title,`<small>Edited ${date(doc.date,true)}</small>
       <div class="richText readDoc">${Writing.html(doc,'body',true)}</div>
       ${links.map(c=>`<button class="single docLink" type="button">${icon('Board')}#${c.id} · ${esc(c.title)}</button>`).join('')}`,
       null,'','','reader');
+    $('.formTitle',sheet).insertAdjacentHTML('beforeend',control('editDoc','Edit document','pencil'));
     $('#editDoc').onclick=()=>docForm(doc,true);
     $$('.docLink').forEach((el,i)=>el.onclick=()=>viewCard(links[i]));
     return;
   }
   pageForm(doc?'Edit document':'New document',field('title','',doc?.title,required+' placeholder="Untitled document" aria-label="Document title"')+
-    Writing.field('body','',doc,'Start writing…',true),
+    Writing.field('body','',doc,'Start writing or drop an image…',true),
     v=>save(()=>{
       if(doc)project.docs=project.docs.filter(d=>d!==doc);
       project.docs.unshift({...v,title:v.title.trim(),id:doc?.id||uid(),date:iso(),modified:Date.now()});
-    },'Document saved'),'Save document',doc?removeButton():'','editor');
+    },'Document saved',{body:Writing.uploads(v.images)}),'Save document',doc?removeButton():'','editor documentEditor');
+  const editor=$('trix-editor',sheet);
+  // Focus the editor before Trix handles the click. Otherwise focus moving
+  // from the title immediately dismisses the attachment controls.
+  editor.addEventListener('pointerdown',e=>{
+    if(e.target.matches('img')||e.target.closest('figcaption')&&!e.target.matches('textarea'))editor.focus({preventScroll:true});
+  });
+  editor.addEventListener('dragover',e=>{
+    if(!e.dataTransfer.types.includes('Files'))return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect='copy';
+    editor.classList.add('receiving');
+  });
+  editor.addEventListener('dragleave',e=>{
+    if(!editor.contains(e.relatedTarget))editor.classList.remove('receiving');
+  });
+  editor.addEventListener('drop',e=>{
+    editor.classList.remove('receiving');
+    // Trix positions the insertion at the drop point. Don't import the
+    // same file through the project-wide drop handler as well.
+    if(e.dataTransfer.files.length)e.stopPropagation();
+  });
   if(doc)$('#delete').onclick=()=>remove('document',()=>{
     project.docs=project.docs.filter(d=>d!==doc);
     links.forEach(c=>c.doc='');

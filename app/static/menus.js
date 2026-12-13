@@ -74,7 +74,7 @@ function searchRecords(projects,includeGlobal){
     const title=item.title||date(item.date,true);
     const day=item.date||item.active;
     const updated=item.modified||Date.parse(day+'T00:00:00')||0;
-    const hint=p?.name||'Global';
+    const hint=p?.name||pages[4];
     const text=[title,hint,detail,extra].join(' ').toLowerCase();
     records.push({group,kind,title,hint,detail,run,updated,text,item,day});
   }
@@ -197,7 +197,7 @@ function toggleJump(event){
     }
     if(q)add('Workspace','All projects','home',()=>go(6),'Shift H');
     if(page!==5)add('Workspace','My day','sun',()=>go(5));
-    if(page!==4||view)add('Workspace','Global check-ins','Check-ins',()=>go(4));
+    if(page!==4||view)add('Workspace',pages[4],'Check-ins',()=>go(4),'','global personal check-ins');
     if(page!==7&&db.projects.some(isComplete))add('Workspace','Completed projects','done',()=>go(7));
     if(q){
       add('Actions','New project','plus',()=>projectForm(true));
