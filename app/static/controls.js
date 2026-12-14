@@ -1,7 +1,7 @@
 'use strict';
 
 function control(id,label,glyph,variant='round',key=''){
-  const popup=['addScope','addColumn','filter','search'].includes(id);
+  const popup=['addScope','addColumn','addClip','filter','search'].includes(id);
   return `<button type="button" class="${variant}" id="${id}" aria-label="${esc(label)}" data-hint="${esc(label)}"${popup?' aria-haspopup="dialog" aria-expanded="false"':''}${key?` data-key="${key}"`:''}>${icon(glyph,glyph==='plus'?23:20)}</button>`;
 }
 

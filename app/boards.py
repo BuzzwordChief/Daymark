@@ -13,7 +13,7 @@ def default_schedule(global_scope=False):
 
 def new_project(key, name):
     return dict(id=key, name=name, cards=[], hills=[], docs=[], checks=[],
-                schedules=[default_schedule()], history=[], columns=[], archiveDays=30, files=[])
+                schedules=[default_schedule()], history=[], columns=[], archiveDays=30, files=[], clips=[])
 
 
 def workspace():
@@ -102,6 +102,7 @@ def maintain(data, today=None):
                 if any(c['lane'] == n for c in cards)
             ]
         project.setdefault('files', [])
+        project.setdefault('clips', [])
         days = project.setdefault('archiveDays', 30)
         for card in cards:
             if card.get('mark') == 'Priority':

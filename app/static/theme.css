@@ -60,3 +60,8 @@
 [data-theme=dark] .swatches input{background:var(--swatch)}
 [data-theme=dark] .step input[type=text]{background:transparent;border-color:transparent}
 [data-theme=dark] #pageSheet input[name=title]{background:transparent}
+[data-theme=dark] .clipCard{background:var(--faint);border-color:var(--edge);border-left-color:var(--green)}
+[data-theme=dark] .clipActions .icon{color:var(--muted)}
+[data-theme=dark] .copyClip.copied{color:var(--deep);background:var(--mint)}
+[data-theme=dark] #clipPrompt{background:#e2eee6;color:#123426}
+[data-theme=dark] #clipPrompt:hover,[data-theme=dark] #clipPrompt:focus-visible{background:#197450;color:#fff}

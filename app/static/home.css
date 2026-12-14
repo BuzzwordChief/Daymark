@@ -163,6 +163,7 @@ main.personal:has(.completedProjects) h1{width:100%}
 .event[data-kind=Docs] .dot{background:#9562c9}
 .event[data-kind=check] .dot,.event[data-kind="Hill chart"] .dot{background:#37a772}
 .event[data-kind=mail] .dot,.event[data-kind=Check-ins] .dot{background:#d78432}
+.event[data-kind=clip] .dot{background:#2d9d78}
 
 @media(min-width:861px){
   .index.expanded .content{display:block;padding-inline:3%}

@@ -17,6 +17,7 @@ On macOS or Linux, use `python3.13 Daymark.pyz`. Daymark opens your browser auto
 ## Everyday use
 
 - Star projects to put them first. Click anywhere on a project tile to open its overview, or use the board and docs icons to go straight there.
+- Save **Clips** on a project's overview for small reference details such as cost centers (*Kostenträger*), contract IDs or addresses, with one-click copy. Highlight text inside an email, document, Word/Excel preview or card and click **Save clip** to capture a snippet with a link back to its source.
 - Use the filter button on a board to narrow down cards by text, label or hill chart scope. Close the popup to keep the results, or clear the filters to see every card.
 - Press **J** to switch projects, run an action or search across projects. Use **↑/↓** and **Enter** to choose a result. The magnifier searches just the open project. Switch to **Everywhere** to widen the search without retyping.
 - With a project tab focused, use **←/→** and **Enter** to change views. Hold **Shift** to see shortcuts.

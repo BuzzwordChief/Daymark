@@ -6,16 +6,17 @@ const QuickEdit=(()=>{
   let current=null;
   function close(restore=false){
     if(!current)return;
-    const {form,anchor,events}=current;
+    const {form,anchor,events,onClose}=current;
     current=null;
     events.abort();
     form.hidePopover();
     form.remove();
     anchor.setAttribute('aria-expanded','false');
     anchor.removeAttribute('aria-controls');
-    if(restore&&anchor.isConnected)anchor.focus({preventScroll:true});
+    onClose?.();
+    if(restore&&anchor.isConnected&&!anchor.hidden)anchor.focus({preventScroll:true});
   }
-  function open(anchor,{title,fields,action,submit,remove,init}){
+  function open(anchor,{title,fields,action,submit,remove,init,onClose}){
     if(busy)return toast('Wait for the current save to finish.');
     if(current?.anchor===anchor)return close(true);
     close();
@@ -35,7 +36,7 @@ const QuickEdit=(()=>{
         <button type="submit" class="primary">${esc(action)}</button>
       </footer>`;
     document.body.append(form);
-    current={anchor,form,events,dirty:false};
+    current={anchor,form,events,dirty:false,onClose};
     form.oninput=()=>{
       current.dirty=true;
       const error=$('.editError',form);
@@ -95,7 +96,7 @@ const QuickEdit=(()=>{
       }else if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){
         e.preventDefault();form.requestSubmit();
       }else if(e.key==='Tab'){
-        const first=$('input,button,select',form),last=$('[type=submit]',form);
+        const first=$('input,textarea,button,select',form),last=$('[type=submit]',form);
         if((e.target===last&&!e.shiftKey)||(e.target===first&&e.shiftKey)){
           e.preventDefault();(e.shiftKey?last:first).focus();
         }
@@ -113,9 +114,9 @@ const QuickEdit=(()=>{
     init?.(form);
     form.showPopover();
     place();
-    const input=$('input',form);
-    input.focus({preventScroll:true});
-    if(input.type==='text')input.select();
+    const input=$('input,textarea',form);
+    input?.focus({preventScroll:true});
+    if(input?.type==='text')input.select();
   }
   return {open,close,get active(){return !!current},get dirty(){return !!current?.dirty}};
 })();

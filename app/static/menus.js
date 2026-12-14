@@ -93,6 +93,10 @@ function searchRecords(projects,includeGlobal){
     for(const {item,kind,open} of library(p)){
       record(kind,kind==='Emails'?'mail':'Docs',item,p,open,item.sender||'',item.body);
     }
+    for(const clip of p.clips||[]){
+      const firstLine=clip.text.split(/\r?\n/)[0];
+      record('Clips','clip',{...clip,title:clip.label||firstLine.slice(0,80)},p,()=>Clips.open(clip,p),clip.label?clip.text:'',clip.text);
+    }
     checks(p);
   }
   if(includeGlobal)checks(db);
@@ -115,6 +119,9 @@ function resultDetail(result,terms,local){
   }else if(group==='Emails'){
     if(detail)parts.push(detail.replace(/\s*<[^>]+>$/, '')||detail);
     if(matches(item.body))parts.push(snippet(item.body,terms));
+  }else if(group==='Clips'){
+    if(detail)parts.push(matches(detail)?snippet(detail,terms):detail.replace(/\s+/g,' ').slice(0,80));
+    else if(matches(item.text))parts.push(snippet(item.text,terms));
   }else if(matches(item.body||detail))parts.push(snippet(item.body||detail,terms));
   if(!local)parts.push(hint);
   return parts.join(' · ');
@@ -184,6 +191,9 @@ function toggleJump(event){
     if(page<4&&!local){
       add('Quick actions','New card','plus',()=>cardForm(),'C','add card');
       add('Quick actions','New document','Docs',()=>docForm(),'','write document');
+      add('Quick actions','Add clip','clip',()=>{
+        if((page===1&&!view)||visit(1,project,null))$('#addClip')?.click();
+      },'','new clip snippet');
       add('Quick actions','Add scope','Hill chart',()=>{
         if((page===1&&!view)||visit(1,project,null))$('#addScope')?.click();
       },'','new scope');

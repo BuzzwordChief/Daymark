@@ -133,9 +133,22 @@ def validate_state(data, previous):
         for field in ('cards', 'docs', 'history', 'hills', 'checks'):
             if not isinstance(p[field], list):
                 raise ValueError('Missing collection')
-        for field in ('columns', 'files'):
+        for field in ('columns', 'files', 'clips'):
             if not isinstance(p.get(field, []), list):
                 raise ValueError('Invalid collection')
+        clip_ids = set()
+        for clip in p.get('clips', []):
+            cid = key(clip)
+            if cid in clip_ids or not label(clip['text']) or not isinstance(clip.get('label', ''), str):
+                raise ValueError('Invalid clip')
+            source = clip.get('source')
+            if source is not None:
+                if (not isinstance(source, dict)
+                        or source.get('kind') not in ('email', 'document', 'file', 'card')
+                        or type(source.get('id')) not in (str, int)
+                        or not str(source['id']).strip()):
+                    raise ValueError('Invalid clip source')
+            clip_ids.add(cid)
         if not all((p['id'], key(f)) in existing_files for f in p.get('files', [])):
             raise ValueError('Unknown file')
         days = p.get('archiveDays', 30)

@@ -193,7 +193,7 @@ class DaymarkTest(unittest.TestCase):
     def test_assets(self):
         for path in ['', 'style.css', 'app.js', 'mark.svg', 'trix.css', 'trix.js', 'Trix-LICENSE.txt',
                      'writing.js', 'hill.js', 'inter.woff2', 'home.js', 'home.css', 'controls.js', 'editors.js', 'menus.js', 'day.js',
-                     'pins.css', 'pins.js', 'checkins.css', 'document.css', 'document.js']:
+                     'pins.css', 'pins.js', 'checkins.css', 'document.css', 'document.js', 'clips.js']:
             self.assertTrue(self.request(path))
         self.request('test.sqlite3', status=404)
         self.request('state', status=403, origin='https://other.invalid')
@@ -928,6 +928,49 @@ class DaymarkTest(unittest.TestCase):
         self.request('state', json.dumps(res['data']).encode(), rev=res['rev'])
         rendered = self.request('mail/' + mail['id']).decode('utf-8')
         self.assertIn('<table><tr><td>Alpha</td><td>Beta</td></tr></table>', rendered)
+
+    def test_clips_persistence_and_validation(self):
+        state = self.request('state')['data']
+        # Legacy workspaces without a clips array are upgraded on initialize().
+        del state['projects'][0]['clips']
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('UPDATE workspace SET data=?', (json.dumps(state),))
+        self.initialize(self.path)
+        current = self.request('state')
+        state = current['data']
+        self.assertEqual(state['projects'][0]['clips'], [])
+
+        clips = [
+            dict(id='kt1', label='Kostenträger', text='KT-4711-0815', date='2026-12-14', modified=1),
+            dict(id='sn2', label='', text='Line 1\nLine 2', date='2026-12-14', modified=2,
+                 source=dict(kind='email', id='sam')),
+            dict(id='sn3', label='Brief', text='Key detail', date='2026-12-14', modified=3,
+                 source=dict(kind='document', id='brief')),
+            dict(id='sn4', label='Card', text='Card detail', date='2026-12-14', modified=4,
+                 source=dict(kind='card', id=20)),
+        ]
+        state['projects'][0]['clips'] = clips
+        saved = self.request('state', json.dumps(state).encode(), rev=current['rev'])
+        self.initialize(self.path)
+        self.assertEqual(self.request('state')['data']['projects'][0]['clips'], clips)
+
+        bad_cases = [
+            'not-a-list',
+            [dict(id='bad id!', label='X', text='Val')],
+            [dict(id='dup', label='A', text='1'), dict(id='dup', label='B', text='2')],
+            [dict(id='empty', label='Kostenträger', text='   ')],
+            [dict(id='badlbl', label=123, text='Val')],
+            [dict(id='badsrc1', label='', text='Val', source='email')],
+            [dict(id='badsrc2', label='', text='Val', source=dict(kind='project', id='site'))],
+            [dict(id='badsrc3', label='', text='Val', source=dict(kind='card', id=True))],
+            [dict(id='badsrc4', label='', text='Val', source=dict(kind='email', id='  '))],
+        ]
+        for bad in bad_cases:
+            with self.subTest(bad=bad):
+                broken = copy.deepcopy(saved['data'])
+                broken['projects'][0]['clips'] = bad
+                self.request('state', json.dumps(broken).encode(), status=400, rev=saved['rev'])
+        self.assertEqual(self.request('state')['data']['projects'][0]['clips'], clips)
 
 
 if __name__ == '__main__':

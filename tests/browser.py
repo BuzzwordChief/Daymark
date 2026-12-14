@@ -1848,6 +1848,146 @@ def verify_mail_and_office(browser, url):
     print('HTML emails, attachments, Word/Excel previews and @ document references passed:', url)
 
 
+def verify_clips(browser, url):
+    """Add, copy, edit, search and highlight-to-clip snippets from emails, docs and Office previews."""
+    page = browser.new_page(viewport={'width': 1360, 'height': 860}, reduced_motion='reduce')
+    page.set_default_timeout(6000)
+    errors, console_errors = [], []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('console', lambda m: console_errors.append(m.text) if m.type == 'error' else None)
+    loc = page.locator
+
+    def save_quick():
+        with page.expect_response(lambda r: r.url.endswith('/state') and r.request.method == 'POST') as res:
+            loc('#quickEdit .primary').click()
+        assert res.value.ok
+        expect(loc('#quickEdit')).to_have_count(0)
+
+    # 1. Manual clip creation, copy, edit and persistence on project overview.
+    page.goto(url + '#site/overview')
+    expect(loc('.clipsblock.emptyClips')).to_be_visible()
+    loc('#addClip').click()
+    expect(loc('#quickEdit input[name=label]')).to_be_focused()
+    loc('#quickEdit input[name=label]').fill('Kostenträger')
+    loc('#quickEdit textarea[name=text]').fill('KT-4711-0815')
+    save_quick()
+    expect(loc('.clipCard')).to_have_count(1)
+    expect(loc('.clipCard .clipLabel')).to_have_text('Kostenträger')
+    expect(loc('.clipCard .clipValue')).to_have_text('KT-4711-0815')
+    page.reload()
+    expect(loc('.clipCard .clipValue')).to_have_text('KT-4711-0815')
+
+    loc('.clipCard .copyClip').click()
+    expect(loc('#toast')).to_contain_text('Copied Kostenträger')
+
+    loc('.clipCard .editClip').click()
+    loc('#quickEdit textarea[name=text]').fill('KT-4711-9999')
+    save_quick()
+    expect(loc('.clipCard .clipValue')).to_have_text('KT-4711-9999')
+
+    # 2. Highlight text inside an imported HTML email table and save as a clip.
+    loc('[data-go="3"]').click()
+    loc('#uploads').set_input_files(dict(
+        name='budget.eml', mimeType='message/rfc822',
+        buffer=sample_eml_with_table_and_attachments(),
+    ))
+    loc('.doc:has-text("Budget & Timeline")').click()
+    expect(loc('iframe.mailFrame')).to_be_visible()
+    mail_frame = page.frame_locator('iframe.mailFrame')
+    expect(mail_frame.locator('table')).to_contain_text('Phase 2')
+    page.evaluate('''() => {
+      const doc = document.querySelector('iframe.mailFrame').contentDocument;
+      const el = [...doc.querySelectorAll('td')].find(td => td.textContent.includes('Phase 2'));
+      const range = doc.createRange();
+      range.selectNodeContents(el);
+      const sel = doc.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      el.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}));
+    }''')
+    expect(loc('#clipPrompt')).to_be_visible()
+    loc('#clipPrompt').click()
+    expect(loc('#quickEdit textarea[name=text]')).to_have_value('Phase 2')
+    expect(loc('#quickEdit .clipOrigin')).to_contain_text('Budget & Timeline')
+    loc('#quickEdit input[name=label]').fill('Current Phase')
+    with page.expect_response(lambda r: r.url.endswith('/state') and r.request.method == 'POST') as res:
+        loc('#quickEdit input[name=label]').press('Enter')
+    assert res.value.ok
+    expect(loc('#quickEdit')).to_have_count(0)
+    expect(loc('#toast')).to_contain_text('Clip saved')
+    expect(loc('iframe.mailFrame')).to_be_visible()
+
+    # 3. Highlight text inside a Word .docx preview and save with Enter (no label).
+    loc('.mailFile:has-text("Report.docx")').click()
+    expect(loc('iframe.officePreview')).to_be_visible()
+    word_frame = page.frame_locator('iframe.officePreview')
+    expect(word_frame.locator('h1')).to_have_text('Quarterly Report')
+    page.evaluate('''() => {
+      const doc = document.querySelector('iframe.officePreview').contentDocument;
+      const el = doc.querySelector('h1');
+      const range = doc.createRange();
+      range.selectNodeContents(el);
+      const sel = doc.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      el.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}));
+    }''')
+    expect(loc('#clipPrompt')).to_be_visible()
+    loc('#clipPrompt').click()
+    expect(loc('#quickEdit textarea[name=text]')).to_have_value('Quarterly Report')
+    with page.expect_response(lambda r: r.url.endswith('/state') and r.request.method == 'POST') as res:
+        loc('#quickEdit input[name=label]').press('Enter')
+    assert res.value.ok
+
+    # 4. Highlight text inside a written document in read mode.
+    loc('[data-go="3"]').click()
+    loc('.doc:has-text("Website redesign brief")').click()
+    expect(loc('.readDoc h1')).to_be_visible()
+    loc('.readDoc h1').evaluate('''el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const sel = document.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      el.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}));
+    }''')
+    expect(loc('#clipPrompt')).to_be_visible()
+    loc('#clipPrompt').click()
+    expect(loc('#quickEdit textarea[name=text]')).to_have_value('What needs to change?')
+    save_quick()
+
+    # 5. Overview shows all 4 clips, source link opens the original email, search finds clips.
+    loc('[data-go="1"]').click()
+    expect(loc('.clipCard')).to_have_count(4)
+    loc('.clipCard:has-text("Current Phase") .clipSource').click()
+    expect(loc('iframe.mailFrame')).to_be_visible()
+
+    page.keyboard.press('j')
+    loc('.jumpSearch input').fill('KT-4711-9999')
+    expect(loc('#choices [role=option]').first).to_contain_text('Kostenträger')
+    page.keyboard.press('Enter')
+    expect(page).to_have_url(url + '#site/overview')
+    expect(loc('.clipCard:has-text("Kostenträger") .copyClip')).to_be_focused()
+
+    # 6. Deleting a clip does not affect its source email.
+    loc('.clipCard:has-text("Current Phase") .editClip').click()
+    page.once('dialog', lambda d: d.accept())
+    with page.expect_response(lambda r: r.url.endswith('/state') and r.request.method == 'POST') as res:
+        loc('#removeItem').click()
+    assert res.value.ok
+    expect(loc('.clipCard')).to_have_count(3)
+    assert page.evaluate('db.mail.some(m => m.title === "Budget & Timeline")')
+
+    # Dark mode & mobile check.
+    page.emulate_media(color_scheme='dark')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    assert not console_errors, console_errors
+    assert not errors, errors
+    page.close()
+    print('Project clips, highlight-to-clip, copy, source links and search passed:', url)
+
+
 def run_checks(browser, *checks):
     with tempfile.TemporaryDirectory() as work:
         database = Path(work) / 'test.sqlite3'
@@ -1880,6 +2020,7 @@ def main():
             run_checks(browser, verify_home)
             run_checks(browser, verify_personal)
             run_checks(browser, verify_mail_and_office)
+            run_checks(browser, verify_clips)
             run_checks(browser, verify, verify_review, verify_failures)
         finally:
             browser.close()

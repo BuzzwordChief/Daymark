@@ -135,7 +135,7 @@ main.personal{max-width:1030px}
 .scope{max-width:100%;font-weight:560;font-size:14px;overflow-wrap:anywhere;text-align:left}
 .scope:disabled{opacity:1}
 .key{flex:none;display:grid;place-items:center;min-width:23px;height:23px;border-radius:50%;font-weight:730;font-size:12px}
-.editing :is(.boardblock,.further,.invite,.scopeKey){display:none}
+.editing :is(.boardblock,.further,.invite,.scopeKey,.clipsblock){display:none}
 .editing .heading>span{display:none}
 #editarea{text-align:center;margin:26px auto 0;border-top:1px solid var(--line);padding-top:20px}
 #editarea>p{font-size:13px;color:var(--muted);margin:0 0 16px}
@@ -824,6 +824,7 @@ button[data-key]{position:relative}
 #editarea #addScope:hover{background:var(--mint);text-decoration:none;border-color:var(--green)}
 #editarea trix-editor{text-align:left}
 #addScope[aria-expanded=true]{box-shadow:0 0 0 4px var(--mint)}
+#addClip[aria-expanded=true],.editClip[aria-expanded=true]{background:var(--mint);color:var(--deep);border-color:var(--green)}
 #addColumn[aria-expanded=true],.editLane[aria-expanded=true]{background:var(--mint);color:var(--deep);border-color:var(--green)}
 @keyframes open-panel{from{opacity:0;scale:.96}}
 @media(max-height:760px){
@@ -902,4 +903,52 @@ button[data-key]{position:relative}
   #settings b{display:none}
   #settings{width:38px;border:1px solid var(--edge)}
   #settings svg:last-child{display:none}
+}
+
+/* Project clips */
+.clipsblock{padding-bottom:20px;margin-bottom:22px;border-bottom:1px solid var(--line)}
+.clipsblock.emptyClips{padding-bottom:14px;margin-bottom:18px}
+.clipsIntro{display:flex;align-items:center;gap:9px;min-width:0;color:var(--muted)}
+.clipsIntro h2{font-size:16px;font-weight:700;letter-spacing:-.025em;color:var(--ink)}
+.clipsIntro span{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clipsGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:11px;margin-top:13px}
+.clipCard{
+  display:flex;flex-direction:column;gap:5px;min-width:0;
+  padding:10px 12px 11px;border-radius:11px;background:var(--faint);
+  border:1px solid var(--edge);border-left:3px solid var(--green);
+  transition:border-color .15s,box-shadow .15s
+}
+.clipCard:hover{border-color:color-mix(in srgb,var(--green) 55%,var(--edge));box-shadow:0 2px 8px var(--shade)}
+.clipHead{display:flex;align-items:center;gap:6px;min-height:24px}
+.clipLabel{font-size:12.5px;font-weight:680;color:var(--muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clipBadge{color:var(--green);flex:1;display:inline-flex;align-items:center}
+.clipActions{display:flex;align-items:center;gap:2px;flex:none;margin:-4px -5px -4px auto}
+.clipActions .icon{width:28px;height:28px;padding:0;display:grid;place-items:center}
+.copyClip.copied{color:var(--green);background:var(--mint)}
+.clipValue{
+  font-size:14.5px;line-height:1.45;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;
+  user-select:text;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden
+}
+.clipValue.expanded{display:block;-webkit-line-clamp:unset}
+.clipSource{
+  margin-top:auto;padding-top:4px;justify-content:flex-start;gap:5px;font-size:12px;
+  font-weight:520;color:var(--muted);max-width:100%;border-radius:5px
+}
+.clipSource span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clipSource:hover{color:var(--green);text-decoration:underline;text-underline-offset:2px}
+#toggleClips{margin-top:11px}
+#clipPrompt{
+  position:fixed;z-index:35;padding:7px 13px;border-radius:99px;font-size:13px;font-weight:620;
+  gap:6px;background:var(--ink);color:var(--surface);box-shadow:0 6px 20px #10181236;
+  animation:appear .12s ease-out
+}
+#clipPrompt:hover,#clipPrompt:focus-visible{background:var(--green);color:#fff}
+.clipOrigin{
+  display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);
+  background:var(--faint);padding:6px 10px;border-radius:8px;overflow:hidden
+}
+.clipOrigin span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clipHelp{margin:-4px 0 0;font-size:12px}
+@media(max-width:600px){
+  .clipsIntro span{display:none}
 }

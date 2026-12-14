@@ -67,6 +67,9 @@ const Home=(()=>{
         const email=kind==='Emails';
         add(item,email?'mail':'Docs',email?'Imported':kind==='Files'?'Uploaded':'Edited',item.title,p.name,open);
       }
+      for(const clip of p.clips||[]){
+        add(clip,'clip','Clipped',clip.label||clip.text.split(/\r?\n/)[0].slice(0,60),p.name,()=>Clips.open(clip,p));
+      }
       if(p.history.length)add(p.history[0],'Hill chart','Updated','Hill chart',p.name,()=>openView('history',null,{},p));
       if(p.created)add({modified:p.created},'projects','Created',p.name,'',()=>go(1,p));
     }
