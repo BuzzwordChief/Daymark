@@ -28,10 +28,10 @@ On macOS or Linux, use `python3.13 Daymark.pyz`. Daymark opens your browser auto
 - Click a card’s ticket or press **G** to move it to the gold group at the top of its column. Press **P** on a card to pin it.
 - Hover over **Pinned** to spread the stack, or tap it to keep it open. Use **↑/↓** to move between pins, **Enter** to open a card and **Esc** to close the stack.
 - Paste several lines into a checklist step to turn them into separate steps. Bullets and numbering are stripped, and checked boxes such as `[x]` stay checked. **Enter** adds a step. Drag a grip or press **Alt+↑/↓** to reorder.
-- In rich text, type **@** for a project or **#** for a card. Select a match with the arrow keys and **Enter**.
+- In rich text, type **@** for a document, file or email, or **#** for a card. Select a match with the arrow keys and **Enter**.
 - **My check-ins** sits beside **My day** on All projects and in the **J** menu. Press **Shift+I** to go straight to your personal journal. The orange **Check-ins** tab inside a project keeps its questions and answers separate.
 - Click **Answer** to write a response, the calendar to edit the questions and schedule, or **+** to create a check-in. Personal check-ins start on weekdays and project check-ins start on demand.
-- In **Docs**, open a PDF or image to preview it. Use the arrow to open the original in a new tab or the download icon to save a copy.
+- In **Docs**, open a PDF, image, Word (`.docx`) or Excel (`.xlsx`) file to preview it. Use the arrow to open it in a new tab or the download icon to save a copy.
 - In a document, use the eye and pen switch to read or edit. The formatting toolbar appears below the title in edit mode. Daymark saves as you write. Switching to read mode or leaving the document saves pending changes immediately. **Ctrl+Enter** also switches to read mode.
 - In edit mode, use the curved arrows to undo or redo changes. Daymark keeps up to 50 saved versions per document in SQLite, including inline images. You can undo after closing and reopening the app. A new edit after undo replaces the redo branch. Deleting the document or project removes its history.
 - Use **Ctrl+Z** to undo, **Ctrl+Shift+Z** to redo, **Ctrl+Alt+1** for a heading and **Ctrl+Shift+X** for strikethrough. On Mac use **⌘** in place of **Ctrl**.
@@ -52,7 +52,7 @@ The default database is `Daymark.sqlite3` in your home directory. Use `--db PATH
 py -3.13 .\Daymark.pyz --backup "$HOME\Daymark-backup.sqlite3"
 ```
 
-Drop Outlook messages or files onto a project to save them in **Docs**. If Outlook doesn't provide a readable file, save the message as `.msg` or `.eml` first. The limit is 25 MiB per file.
+Drop Outlook messages or files onto a project to save them in **Docs**. Imported emails keep their HTML formatting and tables, and their attachments are saved alongside them in **Files**. If Outlook doesn't provide a readable file, save the message as `.msg` or `.eml` first. The limit is 25 MiB per file.
 
 ## Build and test
 

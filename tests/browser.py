@@ -11,7 +11,10 @@ import tempfile
 
 from playwright.sync_api import sync_playwright, expect
 
-from fixtures import ARCHIVE, load_app, seed, two_page_pdf
+from fixtures import (
+    ARCHIVE, load_app, sample_docx, sample_eml_with_table_and_attachments,
+    sample_xlsx, seed, two_page_pdf,
+)
 
 
 def verify(browser, url):
@@ -1280,6 +1283,7 @@ def verify_workflows(browser, url):
     expect(loc('#steps input[type=checkbox]').nth(6)).to_be_checked()
     expect(loc('#steps input[type=text]').last).to_be_focused()
     save('#pageSheet footer .primary')
+    expect(page).to_have_url(url+'#site/card/20')
     page.reload()
     expect(loc('#taskRows .step').nth(7)).to_have_text('Review <pricing>')
     expect(loc('#taskRows input').nth(6)).to_be_checked()
@@ -1574,27 +1578,41 @@ def verify_personal(browser, url):
     saved_click('footer .primary')
     click('.routine:has-text("Workspace notes") .answer')
     click('trix-editor')
-    page.keyboard.type('Work on ')
-    mention('@App')
+    page.keyboard.type('Review ')
+    mention('@Website')
+    page.keyboard.type('and ')
+    mention('@Two')
+    page.keyboard.type('and ')
+    mention('@Feedback')
     page.keyboard.type('then ')
     mention('#20')
     saved_click('footer .primary')
     at('global-check-ins')
     page.reload()
-    expect(loc('.entry a[href="#app/overview"]')).to_have_text('@App')
+    expect(loc('.entry a[href="#site/document/brief"]')).to_have_text('@Website redesign brief')
+    expect(loc('.entry a[href="#site/file/test-pdf"]')).to_have_text('@Two pages.pdf')
+    expect(loc('.entry a[href="#site/email/sam"]')).to_have_text('@Feedback on wireframes')
     expect(loc('.entry a[href="#site/card/20"]')).to_contain_text('Design homepage hero')
     click('.editCheck')
-    expect(loc('trix-editor a')).to_have_count(2)
+    expect(loc('trix-editor a')).to_have_count(4)
     saved_click('footer .primary')
     click('.entry a[href="#site/card/20"]')
     at('site/card/20')
     page.go_back()
     at('global-check-ins')
-    click('.entry a[href="#app/overview"]')
-    at('app/overview')
-    click('[data-go="2"]')
-    expect(loc('.routineList')).to_contain_text('Anytime')
-    expect(loc('.entry')).to_have_count(0)
+    click('.entry a[href="#site/document/brief"]')
+    at('site/document/brief')
+    page.go_back()
+    at('global-check-ins')
+    click('.entry a[href="#site/file/test-pdf"]')
+    at('site/file/test-pdf')
+    expect(loc('iframe.nativePDF')).to_be_visible()
+    page.go_back()
+    at('global-check-ins')
+    click('.entry a[href="#site/email/sam"]')
+    at('site/email/sam')
+    page.go_back()
+    at('global-check-ins')
     click('#home')
     click('.projectLink')
     click('[data-go="2"]')
@@ -1730,6 +1748,106 @@ def verify_project_lifecycle(browser, url):
     print('Project completion, reopening, deletion and empty workspace passed:', url)
 
 
+def verify_mail_and_office(browser, url):
+    """Import HTML emails with tables/attachments, preview Word/Excel files and @-mention them."""
+    page = browser.new_page(viewport={'width': 1360, 'height': 860}, reduced_motion='reduce')
+    page.set_default_timeout(6000)
+    errors, console_errors, external = [], [], []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('console', lambda m: console_errors.append(m.text) if m.type == 'error' else None)
+    page.route('https://tracker.invalid/**', lambda r: (external.append(r.request.url), r.abort()))
+    loc = page.locator
+
+    page.goto(url + '#site/docs')
+    loc('#upload').wait_for()
+    loc('#uploads').set_input_files(dict(
+        name='budget.eml', mimeType='message/rfc822',
+        buffer=sample_eml_with_table_and_attachments(),
+    ))
+    expect(loc('#toast')).to_contain_text('Email and 3 attachments added')
+    expect(loc('.doc:has-text("Budget & Timeline")')).to_have_count(1)
+    expect(loc('.doc:has-text("Report.docx")')).to_contain_text('Word')
+    expect(loc('.doc:has-text("Budget.xlsx")')).to_contain_text('Excel')
+    expect(loc('.doc:has-text("Notes.pdf")')).to_contain_text('PDF')
+    expect(loc('.doc:has-text("logo.png")')).to_have_count(0)
+    expect(loc('.doc:has-text("smime.p7s")')).to_have_count(0)
+
+    loc('.doc:has-text("Budget & Timeline")').click()
+    expect(loc('iframe.mailFrame')).to_be_visible()
+    mail_frame = page.frame_locator('iframe.mailFrame')
+    expect(mail_frame.locator('table th[colspan="2"]')).to_have_text('Summary')
+    expect(mail_frame.locator('table td[rowspan="2"]')).to_have_text('Core')
+    expect(mail_frame.locator('table')).to_contain_text('Phase 2')
+    expect(mail_frame.locator('img')).to_have_count(1)
+    assert mail_frame.locator('img').evaluate('img => img.complete && img.naturalWidth === 1')
+    expect(loc('.mailAttachments .mailFile')).to_have_count(3)
+    assert not external, external
+
+    # Open Word attachment straight from the email and verify preview + new tab + original download.
+    loc('.mailFile:has-text("Report.docx")').click()
+    expect(loc('iframe.officePreview')).to_be_visible()
+    word_frame = page.frame_locator('iframe.officePreview')
+    expect(word_frame.locator('h1')).to_have_text('Quarterly Report')
+    expect(word_frame.locator('li')).to_have_text('Bullet item')
+    expect(word_frame.locator('table th[colspan="2"]')).to_have_text('Merged Header')
+    expect(word_frame.locator('table td[rowspan="2"]')).to_have_text('Tall cell')
+    expect(word_frame.locator('img')).to_have_count(1)
+    with page.expect_popup() as popup:
+        page.get_by_role('link', name='Open in new tab').click()
+    tab = popup.value
+    tab.wait_for_load_state('load')
+    expect(tab.locator('h1')).to_have_text('Quarterly Report')
+    tab.close()
+    with page.expect_download() as dl:
+        page.get_by_role('link', name='Download').click()
+    assert dl.value.suggested_filename == 'Report.docx'
+    assert dl.value.path().read_bytes() == sample_docx()
+    loc('#openMail').click()
+    expect(loc('iframe.mailFrame')).to_be_visible()
+
+    # Open Excel attachment and switch sheets via pure-CSS tabs (zero JS).
+    loc('.mailFile:has-text("Budget.xlsx")').click()
+    expect(loc('iframe.officePreview')).to_be_visible()
+    excel_frame = page.frame_locator('iframe.officePreview')
+    expect(excel_frame.locator('#p0')).to_be_visible()
+    expect(excel_frame.locator('#p0')).to_contain_text('Q4 Budget <draft>')
+    expect(excel_frame.locator('#p0')).to_contain_text('2025-12-14')
+    expect(excel_frame.locator('#p1')).to_be_hidden()
+    excel_frame.locator('.tabs label:has-text("Schedule")').click()
+    expect(excel_frame.locator('#p1')).to_be_visible()
+    expect(excel_frame.locator('#p1')).to_contain_text('Milestone One')
+    expect(excel_frame.locator('#p0')).to_be_hidden()
+    with page.expect_download() as dl:
+        page.get_by_role('link', name='Download').click()
+    assert dl.value.suggested_filename == 'Budget.xlsx'
+    assert dl.value.path().read_bytes() == sample_xlsx()
+
+    # Reference the imported attachment from a document via @ and navigate straight to its preview.
+    loc('[data-go="3"]').click()
+    loc('#create').click()
+    loc('input[name=title]').fill('Meeting notes')
+    loc('trix-editor').click()
+    page.keyboard.type('See ')
+    page.keyboard.type('@Budget.xlsx')
+    expect(loc('#references')).to_be_visible()
+    expect(loc('#references .groupLabel')).to_have_text('Docs & files')
+    page.keyboard.press('Enter')
+    expect(loc('#references')).to_be_hidden()
+    loc('#editDoc').click()
+    expect(loc('.readDoc a')).to_have_text('@Budget.xlsx')
+    loc('.readDoc a').click()
+    expect(loc('iframe.officePreview')).to_be_visible()
+    # Verify email and Office previews in dark mode and mobile width with zero console/page errors.
+    page.emulate_media(color_scheme='dark')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    assert not external, external
+    assert not console_errors, console_errors
+    assert not errors, errors
+    page.close()
+    print('HTML emails, attachments, Word/Excel previews and @ document references passed:', url)
+
+
 def run_checks(browser, *checks):
     with tempfile.TemporaryDirectory() as work:
         database = Path(work) / 'test.sqlite3'
@@ -1761,6 +1879,7 @@ def main():
             run_checks(browser, verify_graph_and_filters)
             run_checks(browser, verify_home)
             run_checks(browser, verify_personal)
+            run_checks(browser, verify_mail_and_office)
             run_checks(browser, verify, verify_review, verify_failures)
         finally:
             browser.close()

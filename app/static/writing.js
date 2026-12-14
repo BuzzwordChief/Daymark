@@ -114,7 +114,7 @@ const Writing=(()=>{
   function field(key,label,entry,placeholder='',legacy=false){
     const id='writing-'+(++serial);
     const value=html(entry,key,legacy,'edit');
-    const attrs=(legacy?'toolbar="docTools" ':'')+'aria-description="Type @ for projects or # for cards" aria-label="'+htmlText(label||placeholder)+'" placeholder="'+htmlText(placeholder)+'"';
+    const attrs=(legacy?'toolbar="docTools" ':'')+'aria-description="Type @ for documents or # for cards" aria-label="'+htmlText(label||placeholder)+'" placeholder="'+htmlText(placeholder)+'"';
     const control='<input type="hidden" id="'+id+'" value="'+htmlText(value)+'"><trix-editor class="richText" input="'+id+'" '+attrs+'></trix-editor>';
     return '<div class="writer" data-field="'+key+'">'+(label?'<b>'+htmlText(label)+'</b>':'')+'<div class="paper">'+control+'</div></div>';
   }

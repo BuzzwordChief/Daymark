@@ -17,7 +17,8 @@ from urllib.parse import quote, unquote, urlsplit
 import versions
 from assets import CONTENT_TYPES, asset
 from boards import DONE, MAYBE, NOT_NOW, maintain, workspace, validate_checkins, without_project
-from mailreader import preview
+from mailreader import preview, render_mail_html, safe_filename
+from officepreview import render_office
 
 
 def backup(source, target):
@@ -190,7 +191,7 @@ def initialize(path):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def reply(self, body, mime='application/json', status=200, filename=None):
+    def reply(self, body, mime='application/json', status=200, filename=None, sandboxed=None):
         if not isinstance(body, bytes):
             body = encode_state(body).encode()
         self.send_response(status)
@@ -201,12 +202,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
         self.send_header('X-Content-Type-Options', 'nosniff')
         pdf = mime == 'application/pdf'
-        policy = ("frame-ancestors 'self'; base-uri 'none'; form-action 'none'; script-src 'none'"
-                  if pdf else "default-src 'self'; object-src 'none'; img-src 'self' data: blob:; "
-                  "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        if pdf:
+            policy = "frame-ancestors 'self'; base-uri 'none'; form-action 'none'; script-src 'none'"
+        elif sandboxed == 'mail':
+            policy = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self'; "
+                      "script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+        elif sandboxed == 'office':
+            policy = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+                      "script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+        else:
+            policy = ("default-src 'self'; object-src 'none'; img-src 'self' data: blob:; "
+                      "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.send_header('Content-Security-Policy', policy)
         if filename:
-            disposition = 'inline' if pdf or mime.startswith('image/') else 'attachment'
+            disposition = 'inline' if pdf or sandboxed or mime.startswith('image/') else 'attachment'
             self.send_header('Content-Disposition', disposition + "; filename*=UTF-8''" + quote(filename, safe=''))
         self.end_headers()
         self.wfile.write(body)
@@ -240,10 +249,22 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply('Item not found.', status=404)
                     if action == 'preview':
                         mime = preview_type(filename, content)
-                        if not mime:
-                            return self.reply('No preview available.', status=415)
-                        return self.reply(content, mime, filename=filename)
+                        if mime:
+                            return self.reply(content, mime, filename=filename)
+                        rendered = render_office(filename, content)
+                        if rendered is not None:
+                            return self.reply(rendered.encode('utf-8'), 'text/html; charset=utf-8',
+                                              filename=filename, sandboxed='office')
+                        return self.reply('No preview available.', status=415)
                     return self.reply(content, 'application/octet-stream', filename=filename)
+            if name.startswith('mail/'):
+                row = db.execute('SELECT ext,original FROM messages WHERE id=?', (name[5:],)).fetchone()
+                if row:
+                    try:
+                        rendered = render_mail_html(row[1], row[0])
+                    except Exception:
+                        return self.reply('No preview available.', status=415)
+                    return self.reply(rendered.encode('utf-8'), 'text/html; charset=utf-8', sandboxed='mail')
             if name.startswith('original/'):
                 row = db.execute('SELECT ext,original FROM messages WHERE id=?', (name[9:],)).fetchone()
                 if row:
@@ -283,6 +304,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply('Add up to 25 MiB of new images at a time.', status=413)
         parts = path.split('/', 3)
         deletion = re.fullmatch(r'/delete-project/([A-Za-z0-9_-]{1,128})', path)
+        attachments = []
         if path.startswith('/import/'):
             if len(parts) != 4 or parts[2] not in ('msg', 'eml'):
                 return self.reply('Unknown email import.', status=404)
@@ -292,8 +314,10 @@ class Handler(BaseHTTPRequestHandler):
                 mail = preview(payload, parts[2])
             except Exception:
                 return self.reply('Could not read the message. Try saving it as an Outlook Unicode .msg or .eml file.', status=400)
-            mail.update(id=uuid4().hex, date=date.today().isoformat(), modified=time_ns() // 1_000_000,
-                        projects=[parts[3]])
+            attachments = mail.pop('_attachments', [])
+            today = date.today().isoformat()
+            now_ms = time_ns() // 1_000_000
+            mail.update(id=uuid4().hex, date=today, modified=now_ms, projects=[parts[3]])
         elif not (deletion or document or history) and path != '/state' and not path.startswith('/upload/'):
             return self.reply('Unknown operation.', status=404)
 
@@ -377,10 +401,28 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute('INSERT INTO uploads VALUES(?,?,?)', (key, name, payload))
             else:
                 data = previous
-                if not any(p['id'] == parts[3] for p in data['projects']):
+                project = next((p for p in data['projects'] if p['id'] == parts[3]), None)
+                if not project:
                     return self.reply('Project not found.', status=404)
                 data['mail'].insert(0, mail)
                 db.execute('INSERT INTO messages VALUES(?,?,?)', (mail['id'], parts[2], payload))
+                imported = []
+                for idx, (att_name, att_bytes) in enumerate(attachments, 1):
+                    if not att_bytes or len(att_bytes) > MAX_BYTES:
+                        continue
+                    clean_name = safe_filename(att_name, f'attachment-{idx}')
+                    key = uuid4().hex
+                    imported.append((
+                        dict(id=key, title=clean_name, size=len(att_bytes),
+                             date=today, modified=now_ms, mail=mail['id']),
+                        clean_name,
+                        att_bytes,
+                    ))
+                if imported:
+                    files = project.setdefault('files', [])
+                    files[:0] = [entry for entry, _, _ in imported]
+                    db.executemany('INSERT INTO uploads VALUES(?,?,?)',
+                                   [(entry['id'], clean_name, att_bytes) for entry, clean_name, att_bytes in imported])
             try:
                 encoded = encode_state(maintain(data))
                 length = len(encoded.encode('utf-8'))

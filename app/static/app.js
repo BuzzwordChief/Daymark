@@ -502,7 +502,7 @@ function pageForm(title, content, submit, action='Save', extra='', cls='') {
   const form=$('form',sheet);
   const writer=$('.writer',sheet);
   const writingStart=$('.docDock',form)||writer;
-  if(writingStart)writingStart.insertAdjacentHTML('beforebegin','<div class="refHint">Mention a project with <kbd>@</kbd> or a card with <kbd>#</kbd></div>');
+  if(writingStart)writingStart.insertAdjacentHTML('beforebegin','<div class="refHint">Mention a document with <kbd>@</kbd> or a card with <kbd>#</kbd></div>');
   form.onkeydown=e=>{
     if(e.key==='Enter'&&e.target.matches('input[name=title]')&&writer&&!e.ctrlKey&&!e.metaKey&&!e.isComposing){
       e.preventDefault();$('trix-editor',writer).focus();
@@ -1158,17 +1158,33 @@ function library(p){
   ];
   return entries.sort((a,b)=>b.item.date.localeCompare(a.item.date));
 }
+const isPdf=name=>/\.pdf$/i.test(name);
+const isOffice=name=>/\.(docx|xlsx)$/i.test(name);
+function fileKind(name){
+  if(isPdf(name))return 'PDF';
+  if(/\.docx?$/i.test(name))return 'Word';
+  if(/\.xlsx?$/i.test(name))return 'Excel';
+  if(Writing.isImage(name))return 'Image';
+  return 'File';
+}
 function docBadge(kind,f){
   if(kind==='Documents')return toolIcon(3,34);
   if(kind==='Files'&&Writing.isImage(f.title))return icon('image',27);
   if(kind==='Emails')return `<svg width="35" height="35" viewBox="0 0 32 32" stroke="#262721" stroke-width="2.1" stroke-linejoin="round"><rect x="2" y="6" width="28" height="21" rx="3" fill="#ffda74"/><path d="M3 8l13 10L29 8" fill="#ffedb9"/></svg>`;
-  const pdf=f.title.toLowerCase().endsWith('.pdf');
-  return `<svg width="34" height="35" viewBox="0 0 32 32" stroke="#262721" stroke-width="2" stroke-linejoin="round"><path fill="${pdf?'#ff8b76':'#90caff'}" d="M5 2h15l7 7v21H5z"/><path d="M19 2v8h8" fill="#fff"/><text x="16" y="23" text-anchor="middle" stroke="none" fill="#25261f" font-size="8" font-weight="830">${pdf?'PDF':'FILE'}</text></svg>`;
+  const lower=f.title.toLowerCase();
+  const [fill,tag,size]=lower.endsWith('.pdf')?['#ff8b76','PDF',8]:
+    lower.endsWith('.docx')?['#85bafa','DOCX',7]:
+    lower.endsWith('.doc')?['#85bafa','DOC',8]:
+    lower.endsWith('.xlsx')?['#80d89e','XLSX',7]:
+    lower.endsWith('.xls')?['#80d89e','XLS',8]:['#90caff','FILE',8];
+  return `<svg width="34" height="35" viewBox="0 0 32 32" stroke="#262721" stroke-width="2" stroke-linejoin="round"><path fill="${fill}" d="M5 2h15l7 7v21H5z"/><path d="M19 2v8h8" fill="#fff"/><text x="16" y="23" text-anchor="middle" stroke="none" fill="#25261f" font-size="${size}" font-weight="830">${tag}</text></svg>`;
 }
 function drawFile(f){
-  const pdf=/\.pdf$/i.test(f.title),image=Writing.isImage(f.title);
+  const pdf=isPdf(f.title),office=isOffice(f.title),image=Writing.isImage(f.title);
   const url=entryURL('preview',f.id),original=url+'/'+encodeURIComponent(f.title);
+  const sourceMail=f.mail&&db.mail.find(m=>m.id===f.mail&&m.projects?.includes(project.id));
   const preview=pdf?`<iframe class="nativePDF" title="${esc(f.title)}" src="${url}"></iframe>`:
+    office?`<iframe class="nativePDF officePreview" sandbox="allow-popups allow-popups-to-escape-sandbox" title="${esc(f.title)}" src="${url}"></iframe>`:
     image?`<div class="imageStage"><img class="nativeImage" src="${url}" alt="${esc(f.title)}"></div>`:'';
   pageForm(f.title,`<div class="between fileActions">
     <div class="row">${docBadge('Files',f)}<small><span class="dimensions"></span>${bytes(f.size)} · Added ${date(f.date,true)}</small></div>
@@ -1176,7 +1192,10 @@ function drawFile(f){
       ${preview?`<a class="round" href="${original}" target="_blank" rel="noopener noreferrer" aria-label="Open in new tab" data-hint="Open in new tab">${icon('open',19)}</a>`:''}
       <a class="round" href="${entryURL('download',f.id)}" download="${esc(f.title)}" aria-label="Download" data-hint="Download">${icon('download',20)}</a>
     </div></div>
-    ${preview}<footer>${removeButton()}</footer>`,null,'','','filePage'+(preview?' previewPage':''));
+    ${preview}
+    ${sourceMail?`<section class="sources"><button class="sourceLink" type="button" id="openMail">${docBadge('Emails',sourceMail)}<span>Attached to “${esc(sourceMail.title)}”</span>${icon('lean',16)}</button></section>`:''}
+    <footer>${removeButton()}</footer>`,null,'','','filePage'+(preview?' previewPage':''));
+  if(sourceMail)$('#openMail').onclick=()=>mailForm(sourceMail);
   if(image){
     const img=$('.nativeImage',sheet),size=$('.dimensions',sheet),open=$('a[target]',sheet);
     img.onload=()=>{size.textContent=img.naturalWidth+' × '+img.naturalHeight+' · '};
@@ -1205,7 +1224,7 @@ function docs(el){
         <span class="imageThumb">${icon('image',28)}<img loading="lazy" decoding="async" src="${entryURL('preview',d.id)}" alt=""></span>
         <h3>${esc(d.title)}</h3><small>${bytes(d.size)} · ${when(d.date)}</small></button>`;
       return `<button class="panel doc">
-      <span class="between">${docBadge(kind,d)}<small>${kind==='Emails'?'Email':kind==='Files'?(/\.pdf$/i.test(d.title)?'PDF':'File'):'Document'}</small></span>
+      <span class="between">${docBadge(kind,d)}<small>${kind==='Emails'?'Email':kind==='Files'?fileKind(d.title):'Document'}</small></span>
       <h3>${esc(d.title)}</h3>
       <p>${esc(kind==='Files'?bytes(d.size):kind==='Emails'?d.sender:d.rich?.body?d.body:d.body.replace(/[#*]/g,''))}</p>
       <small>${kind==='Documents'?'Edited':kind==='Files'?'Uploaded':'Imported'} ${when(d.date).replace(/Today|Yesterday/g,m=>m.toLowerCase())}</small>
@@ -1270,22 +1289,60 @@ function drawDocument(doc,edit=false){
     if(e.dataTransfer.files.length)e.stopPropagation();
   });
 }
-function mailBody(m){
-  return `<p class="prose">${esc(m.body||'No readable text preview. Open the original message to see its contents.')}</p>${m.ext?`<a href="${entryURL('original',m.id)}" download="message.${m.ext}">Download original .${m.ext}</a>`:''}`;
+const hasMailFrame=m=>!!(m.hasHtml||(m.hasHtml===undefined&&m.ext));
+function mailBody(m,showDownload=true){
+  const body=hasMailFrame(m)
+    ?`<iframe class="mailFrame" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" title="${esc(m.title)}" src="${entryURL('mail',m.id)}"></iframe>`
+    :`<p class="prose">${esc(m.body||'No readable text preview. Open the original message to see its contents.')}</p>`;
+  return body+(showDownload&&m.ext?`<a href="${entryURL('original',m.id)}" download="message.${m.ext}">Download original .${m.ext}</a>`:'');
+}
+function bindMailFrame(root){
+  const frame=$('.mailFrame',root);
+  if(!frame)return;
+  let observer,lastHeight=0;
+  const fit=()=>{
+    try{
+      const doc=frame.contentDocument;
+      if(!doc?.body)return;
+      const measured=Math.max(doc.body.offsetHeight,doc.body.scrollHeight);
+      const next=Math.min(Math.max(measured+4,140),1600);
+      if(Math.abs(next-lastHeight)>2){
+        lastHeight=next;
+        frame.style.height=next+'px';
+      }
+    }catch{}
+  };
+  frame.addEventListener('load',()=>{
+    fit();
+    observer?.disconnect();
+    if(frame.contentDocument?.body){
+      observer=new ResizeObserver(fit);
+      observer.observe(frame.contentDocument.body);
+    }
+  });
+  sheet.addEventListener('close',()=>observer?.disconnect(),{once:true});
 }
 function drawEmail(m){
   const linked=project.cards.filter(c=>c.mail===m.id);
+  const attachments=project.files.filter(f=>f.mail===m.id);
   const other=activeProjects().filter(p=>!m.projects.includes(p.id));
-  pageForm(m.title,`<b>${esc(m.sender)}</b>${mailBody(m)}
+  pageForm(m.title,`<div class="between mailMeta"><b>${esc(m.sender)}</b>
+    ${m.ext?`<a class="link" href="${entryURL('original',m.id)}" download="message.${m.ext}">${icon('download',16)}Download original .${m.ext}</a>`:''}</div>
+    ${mailBody(m,false)}
+    ${attachments.length?`<section class="mailAttachments"><b>Attachments (${attachments.length})</b>
+      ${attachments.map(f=>`<button class="sourceLink mailFile" type="button">${docBadge('Files',f)}<span>${esc(f.title)}<small>${bytes(f.size)} · ${fileKind(f.title)}</small></span>${icon('lean',16)}</button>`).join('')}</section>`:''}
     ${linked.map(c=>`<button class="link mailcard" type="button">${icon('Board')}#${c.id} ${esc(c.title)}</button>`).join('')}
     ${other.length?`<details class="properties"><summary>Move email to another project</summary><div class="row filing">${select('destination','',other.map(p=>[p.id,p.name]),other[0].id)}<button type="button" class="btn" id="fileProject">Move</button></div></details>`:''}
-    <footer>${removeButton()}<button class="primary" id="convert" type="button">Create card</button></footer>`);
+    <footer>${removeButton()}<button class="primary" id="convert" type="button">Create card</button></footer>`,
+    null,'','','mailPage');
+  bindMailFrame(sheet);
   $('#convert').onclick=()=>cardForm(null,m);
   if(other.length)$('#fileProject').onclick=()=>{
     const dest=other.find(p=>p.id===$('[name=destination]').value);
     if(linked.length&&!confirm('Move this email and unlink it from cards in this project? Their descriptions will remain.'))return;
     save(()=>{
       linked.forEach(c=>delete c.mail);
+      attachments.forEach(f=>delete f.mail);
       m.projects=m.projects.filter(id=>id!==project.id);
       linkMail(m,dest);
     },'Moved to '+dest.name);
@@ -1294,14 +1351,16 @@ function drawEmail(m){
     m.projects=m.projects.filter(id=>id!==project.id);
     if(!m.projects.length)db.mail=db.mail.filter(item=>item!==m);
     linked.forEach(c=>delete c.mail);
+    attachments.forEach(f=>delete f.mail);
   });
+  $$('.mailFile').forEach((b,i)=>b.onclick=()=>filePage(attachments[i]));
   $$('.mailcard').forEach((b,i)=>b.onclick=()=>viewCard(linked[i]));
 }
 async function ingest(files,destination){
   if(!destination)return toast('Drop onto a project or open one first.');
   if(!files.length)return toast('No file received. Save the message in Outlook, then drop the saved .msg file.');
   if(busy||QuickEdit.active||sheet.open||editHills||$('#inlineCard input')?.value)return toast('Finish editing before importing files.');
-  let count=0,error='';
+  let count=0,attachments=0,error='';
   try{
     main.inert=true;
     for(const file of files){
@@ -1310,8 +1369,13 @@ async function ingest(files,destination){
         error='Choose a nonempty file up to 25 MiB.';
         break;
       }
+      const before=ext?db.projects.find(p=>p.id===destination.id)?.files.length||0:0;
       const path=ext?'/import/'+ext+'/'+destination.id:'/upload/'+destination.id+'/'+encodeURIComponent(file.name);
       if(!await commit(()=>{},{path,body:file,onError:reason=>{error=reason}}))break;
+      if(ext){
+        const after=db.projects.find(p=>p.id===destination.id)?.files.length||0;
+        attachments+=Math.max(0,after-before);
+      }
       count++;
     }
   }finally{main.inert=false}
@@ -1319,7 +1383,12 @@ async function ingest(files,destination){
   if(error){
     const summary=count?count+' of '+files.length+' added. ':'';
     toast(summary+'Stopped at '+files[count].name+'. '+error,9000);
-  }else if(count)toast(count+(count===1?' item':' items')+' added to '+destination.name);
+  }else if(count){
+    const label=attachments
+      ?(count===1?'Email':count+' items')+' and '+attachments+(attachments===1?' attachment':' attachments')
+      :count+(count===1?' item':' items');
+    toast(label+' added to '+destination.name);
+  }
 }
 $('#uploads').onchange=e=>{ingest([...e.target.files],project);e.target.value=''};
 const drop=$('#drop');

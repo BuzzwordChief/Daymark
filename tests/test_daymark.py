@@ -11,7 +11,10 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
-from fixtures import ARCHIVE, load_app, seed
+from fixtures import (
+    ARCHIVE, SAMPLE_PNG, load_app, sample_docx, sample_eml_with_table_and_attachments,
+    sample_xlsx, seed,
+)
 
 app = load_app()
 
@@ -43,6 +46,115 @@ def fixture_msg():
     entry(3, '__substg1.0_1000001F', 4, 4096)
     data[5*512:] = ('Next steps'+' '*2038).encode('utf-16-le')
     return bytes(data)
+
+
+def build_cfb_msg(root_streams, attachments=()):
+    """Build a valid MS-CFB .msg file with arbitrary root streams and attachment sub-storages."""
+    empty, end, fat_sect = 0xffffffff, 0xfffffffe, 0xfffffffd
+    # Lay out every stream in regular 512-byte sectors (streams < 4096 use mini-stream).
+    # Keep it clean: store all small streams in the mini-stream and large streams in regular sectors.
+    mini_chunks = bytearray()
+    mini_fat = []
+    regular_sectors = []
+    fat = []
+
+    def alloc_regular(raw):
+        if not raw:
+            return end
+        first = len(regular_sectors)
+        chunks = [raw[i:i+512].ljust(512, b'\0') for i in range(0, len(raw), 512)]
+        for idx, chunk in enumerate(chunks):
+            regular_sectors.append(chunk)
+            fat.append(first + idx + 1 if idx + 1 < len(chunks) else end)
+        return first
+
+    def alloc_mini(raw):
+        if not raw:
+            return end
+        first = len(mini_fat)
+        chunks = [raw[i:i+64].ljust(64, b'\0') for i in range(0, len(raw), 64)]
+        for idx, chunk in enumerate(chunks):
+            mini_chunks.extend(chunk)
+            mini_fat.append(first + idx + 1 if idx + 1 < len(chunks) else end)
+        return first
+
+    # Reserve directory entries as a list of dicts.
+    dir_entries = [dict(name='Root Entry', obj_type=5, left=empty, right=empty, child=empty, first=end, size=0)]
+
+    def add_tree(items):
+        """Add directory entries chained by right-sibling pointers; return first entry index."""
+        if not items:
+            return empty
+        first_idx = len(dir_entries)
+        for pos, item in enumerate(items):
+            idx = len(dir_entries)
+            item['right'] = idx + 1 if pos + 1 < len(items) else empty
+            dir_entries.append(item)
+        return first_idx
+
+    def stream_item(name, raw):
+        if len(raw) < 4096:
+            first = alloc_mini(raw)
+        else:
+            first = alloc_regular(raw)
+        return dict(name=name, obj_type=2, left=empty, right=empty, child=empty, first=first, size=len(raw))
+
+    # Build root children: streams + attachment storages.
+    root_items = [stream_item(name, raw) for name, raw in root_streams.items()]
+    att_specs = []
+    for idx, att_streams in enumerate(attachments):
+        att_entry = dict(name=f'__attach_version1.0_#{idx:08X}', obj_type=1, left=empty, right=empty, child=empty, first=0, size=0)
+        root_items.append(att_entry)
+        att_specs.append((att_entry, att_streams))
+    dir_entries[0]['child'] = add_tree(root_items)
+    for att_entry, att_streams in att_specs:
+        child_items = [stream_item(name, raw) for name, raw in att_streams.items()]
+        att_entry['child'] = add_tree(child_items)
+
+    # Allocate mini-stream container and mini-FAT in regular sectors.
+    if mini_chunks:
+        dir_entries[0]['first'] = alloc_regular(bytes(mini_chunks))
+        dir_entries[0]['size'] = len(mini_chunks)
+    if mini_fat:
+        mf_bytes = b''.join(struct.pack('<I', x) for x in mini_fat)
+        mini_fat_start = alloc_regular(mf_bytes)
+        mini_fat_count = (len(mf_bytes) + 511) // 512
+    else:
+        mini_fat_start = end
+        mini_fat_count = 0
+
+    # Serialize directory entries.
+    dir_bytes = bytearray()
+    for ent in dir_entries:
+        rec = bytearray(128)
+        encoded = (ent['name'] + '\0').encode('utf-16-le')
+        rec[:len(encoded)] = encoded
+        struct.pack_into('<HBBIII', rec, 64, len(encoded), ent['obj_type'], 1, ent['left'], ent['right'], ent['child'])
+        struct.pack_into('<II', rec, 116, ent['first'], ent['size'])
+        dir_bytes.extend(rec)
+    dir_start = alloc_regular(bytes(dir_bytes))
+
+    # Allocate FAT sectors (handles up to 109 FAT sectors).
+    fat_sectors_ids = []
+    while True:
+        needed = (len(fat) + len(fat_sectors_ids) + 127) // 128
+        if needed == len(fat_sectors_ids):
+            break
+        fat_sectors_ids.append(len(regular_sectors))
+        regular_sectors.append(b'\0' * 512)
+        fat.append(fat_sect)
+
+    fat_padded = fat + [empty] * (len(fat_sectors_ids) * 128 - len(fat))
+    for i, sect_id in enumerate(fat_sectors_ids):
+        regular_sectors[sect_id] = b''.join(struct.pack('<I', x) for x in fat_padded[i*128:(i+1)*128])
+
+    header = bytearray(512)
+    header[:8] = bytes.fromhex('d0cf11e0a1b11ae1')
+    struct.pack_into('<5H', header, 24, 62, 3, 0xfffe, 9, 6)
+    struct.pack_into('<8I', header, 44, len(fat_sectors_ids), dir_start, 0, 4096, mini_fat_start, mini_fat_count, end, 0)
+    difat = fat_sectors_ids + [empty] * (109 - len(fat_sectors_ids))
+    struct.pack_into('<109I', header, 76, *difat)
+    return bytes(header) + b''.join(regular_sectors)
 
 
 class Request:
@@ -606,6 +718,216 @@ class DaymarkTest(unittest.TestCase):
         data = self.request('state')['data']
         self.assertEqual(data, app['workspace']())
         self.assertEqual(self.request('state')['rev'], 0)
+
+    def raw_response(self, path):
+        req = Request(path, b'', 0, self.server.url)
+        app['Handler'](req, ('127.0.0.1', 123), self.server)
+        return bytes(req.output).split(b'\r\n\r\n', 1)
+
+    def test_eml_html_tables_sanitization_and_attachments(self):
+        raw = sample_eml_with_table_and_attachments()
+        result = self.request('import/eml/site', raw)
+        mail = result['data']['mail'][0]
+        self.assertTrue(mail['hasHtml'])
+        self.assertEqual(mail['title'], 'Budget & Timeline')
+        files = result['data']['projects'][0]['files']
+        imported = [f for f in files if f.get('mail') == mail['id']]
+        # Order preserved, inline cid image and S/MIME signature excluded.
+        self.assertEqual([f['title'] for f in imported], ['Report.docx', 'Budget.xlsx', 'Notes.pdf'])
+        self.assertEqual(self.request('download/' + imported[0]['id']), sample_docx())
+        self.assertEqual(self.request('download/' + imported[1]['id']), sample_xlsx())
+        self.assertTrue(self.request('download/' + imported[2]['id']).startswith(b'%PDF-'))
+
+        headers, body = self.raw_response('mail/' + mail['id'])
+        self.assertIn(b'200 OK', headers)
+        self.assertIn(b'Content-Type: text/html; charset=utf-8', headers)
+        self.assertIn(b"script-src 'none'", headers)
+        self.assertIn(b"default-src 'none'", headers)
+        self.assertIn(b"frame-ancestors 'self'", headers)
+        html_text = body.decode('utf-8')
+        self.assertIn('<table class="grid" border="1">', html_text)
+        self.assertIn('colspan="2"', html_text)
+        self.assertIn('rowspan="2"', html_text)
+        self.assertIn('data:image/png;base64,', html_text)
+        self.assertIn('href="https://example.org/plan" target="_blank" rel="noopener noreferrer"', html_text)
+        for forbidden in ('<script', 'pwned', 'onclick', 'javascript:', 'tracker.invalid', '@import'):
+            self.assertNotIn(forbidden, html_text)
+
+        # Deleting the project removes both the email and all imported attachment blobs.
+        self.request('delete-project/site', b'{"name":"My project"}', rev=result['rev'])
+        self.request('mail/' + mail['id'], status=404)
+        for att in imported:
+            self.request('download/' + att['id'], status=404)
+
+    def test_eml_attached_rfc822_message(self):
+        raw = (
+            b'Subject: Forwarded thread\r\nFrom: Alex <alex@example.org>\r\n'
+            b'MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=mix\r\n\r\n'
+            b'--mix\r\nContent-Type: text/plain\r\n\r\nOuter body\r\n'
+            b'--mix\r\nContent-Type: message/rfc822\r\nContent-Disposition: attachment\r\n\r\n'
+            b'Subject: Inner note\r\nFrom: Bob <bob@example.org>\r\n\r\nInner body\r\n'
+            b'--mix--\r\n'
+        )
+        result = self.request('import/eml/site', raw)
+        mail = result['data']['mail'][0]
+        self.assertEqual(mail['body'], 'Outer body')
+        imported = [f for f in result['data']['projects'][0]['files'] if f.get('mail') == mail['id']]
+        self.assertEqual(len(imported), 1)
+        self.assertEqual(imported[0]['title'], 'Inner note.eml')
+        self.assertIn(b'Inner body', self.request('download/' + imported[0]['id']))
+
+    def test_msg_html_and_attachments(self):
+        html_bytes = (
+            '<html><body><table border="1"><tr><td>Quarter</td><td>Q4</td></tr></table>'
+            '<img src="cid:sig@msg.local"><script>evil()</script></body></html>'
+        ).encode('utf-8')
+        raw = build_cfb_msg(
+            {
+                '__substg1.0_0037001F': 'Outlook table'.encode('utf-16-le'),
+                '__substg1.0_0C1A001F': 'Hannah'.encode('utf-16-le'),
+                '__substg1.0_10130102': html_bytes,
+            },
+            attachments=[
+                {
+                    '__substg1.0_3707001F': 'sig.png'.encode('utf-16-le'),
+                    '__substg1.0_3712001F': 'sig@msg.local'.encode('utf-16-le'),
+                    '__substg1.0_37010102': SAMPLE_PNG,
+                },
+                {
+                    '__substg1.0_3707001F': 'Proposal.docx'.encode('utf-16-le'),
+                    '__substg1.0_37010102': sample_docx(),
+                },
+            ],
+        )
+        result = self.request('import/msg/site', raw)
+        mail = result['data']['mail'][0]
+        self.assertTrue(mail['hasHtml'])
+        self.assertEqual(mail['body'], 'Quarter\tQ4')
+        imported = [f for f in result['data']['projects'][0]['files'] if f.get('mail') == mail['id']]
+        self.assertEqual([f['title'] for f in imported], ['Proposal.docx'])
+        rendered = self.request('mail/' + mail['id']).decode('utf-8')
+        self.assertIn('<table border="1">', rendered)
+        self.assertIn('data:image/png;base64,', rendered)
+        self.assertNotIn('<script', rendered)
+        docx_preview = self.request('preview/' + imported[0]['id']).decode('utf-8')
+        self.assertIn('Quarterly Report', docx_preview)
+
+    def test_msg_rtf_encapsulated_html(self):
+        rtf_src = (
+            b'{\\rtf1\\ansi\\ansicpg1252\\fromhtml1 '
+            b'{\\fonttbl{\\f0 Arial;}}'
+            b'{\\*\\htmltag64 <table><tr><td>}'
+            b'\\htmlrtf ignored\\htmlrtf0 '
+            b'Plan & M\\\'e4rz'
+            b'{\\*\\htmltag72 </td></tr></table>}}'
+        )
+        # Uncompressed MELA block
+        mela = struct.pack('<4I', len(rtf_src) + 12, len(rtf_src), 0x414C454D, 0) + rtf_src
+        # Compressed LZFu block: back-reference to "{\rtf1\ansi" at offset 0 (len 11 -> code 9) + literals
+        # Offset 0, length 11 -> token = (0 << 4) | (11 - 2) = 0x0009
+        tail = rtf_src[11:]
+        lz_payload = bytearray()
+        # First control byte: bit 0 = 1 (ref to "{\rtf1\ansi"), bits 1..7 = 0 (7 literals)
+        lz_payload.append(0x01)
+        lz_payload.extend(struct.pack('>H', (0 << 4) | (11 - 2)))
+        pos = 0
+        for _ in range(7):
+            lz_payload.append(tail[pos])
+            pos += 1
+        while pos < len(tail):
+            chunk = tail[pos:pos + 8]
+            lz_payload.append(0x00)
+            lz_payload.extend(chunk)
+            pos += len(chunk)
+        # Emit end-of-stream marker (offset == write_off = (207 + len(rtf_src)) % 4096)
+        end_off = (207 + len(rtf_src)) & 4095
+        lz_payload.append(0x01)
+        lz_payload.extend(struct.pack('>H', end_off << 4))
+        lzfu = struct.pack('<4I', len(lz_payload) + 12, len(rtf_src), 0x75465A4C, 0) + bytes(lz_payload)
+
+        for rev, (label, payload) in enumerate([('MELA', mela), ('LZFu', lzfu)]):
+            with self.subTest(format=label):
+                msg_raw = build_cfb_msg({
+                    '__substg1.0_0037001F': f'RTF {label}'.encode('utf-16-le'),
+                    '__substg1.0_0C1A001F': 'Lena'.encode('utf-16-le'),
+                    '__substg1.0_10090102': payload,
+                })
+                res = self.request('import/msg/site', msg_raw, rev=rev)
+                mail = res['data']['mail'][0]
+                self.assertTrue(mail['hasHtml'])
+                rendered = self.request('mail/' + mail['id']).decode('utf-8')
+                self.assertIn('<table><tr><td>Plan &amp; März</td></tr></table>', rendered)
+                self.assertNotIn('ignored', rendered)
+
+    def test_docx_and_xlsx_previews(self):
+        docx_bytes = sample_docx()
+        xlsx_bytes = sample_xlsx()
+        r1 = self.request('upload/site/Quarterly%20Report.docx', docx_bytes, rev=0)
+        docx_id = r1['data']['projects'][0]['files'][0]['id']
+        r2 = self.request('upload/site/Budget%202026.xlsx', xlsx_bytes, rev=1)
+        xlsx_id = r2['data']['projects'][0]['files'][0]['id']
+
+        headers, body = self.raw_response('preview/' + docx_id + '/Quarterly%20Report.docx')
+        self.assertIn(b'200 OK', headers)
+        self.assertIn(b'Content-Type: text/html; charset=utf-8', headers)
+        self.assertIn(b'Content-Disposition: inline;', headers)
+        self.assertIn(b"script-src 'none'", headers)
+        self.assertIn(b"default-src 'none'", headers)
+        self.assertIn(b"frame-ancestors 'self'", headers)
+        docx_html = body.decode('utf-8')
+        self.assertIn('<h1>Quarterly Report</h1>', docx_html)
+        self.assertIn('<strong>Bold text &lt;script&gt;</strong>', docx_html)
+        self.assertIn('<li>Bullet item</li>', docx_html)
+        self.assertIn('colspan="2"', docx_html)
+        self.assertIn('rowspan="2"', docx_html)
+        self.assertIn('href="https://example.org/spec"', docx_html)
+        self.assertIn('data:image/png;base64,', docx_html)
+        self.assertNotIn('javascript:', docx_html)
+        self.assertEqual(self.request('download/' + docx_id), docx_bytes)
+
+        headers, body = self.raw_response('preview/' + xlsx_id)
+        self.assertIn(b'200 OK', headers)
+        self.assertIn(b'Content-Type: text/html; charset=utf-8', headers)
+        self.assertIn(b"script-src 'none'", headers)
+        xlsx_html = body.decode('utf-8')
+        self.assertIn('Q4 Budget &lt;draft&gt;', xlsx_html)
+        self.assertIn('colspan="3"', xlsx_html)
+        self.assertIn('1250', xlsx_html)
+        self.assertIn('2025-12-14', xlsx_html)
+        self.assertIn('Budget', xlsx_html)
+        self.assertIn('Schedule', xlsx_html)
+        self.assertIn('Milestone One', xlsx_html)
+        self.assertEqual(self.request('download/' + xlsx_id), xlsx_bytes)
+
+        # Invalid or legacy Office formats must not preview and stay downloadable.
+        from zipfile import ZipFile
+        empty_zip = BytesIO()
+        with ZipFile(empty_zip, 'w') as zf:
+            zf.writestr('readme.txt', 'not office')
+        for offset, (name, raw) in enumerate([
+            ('fake.docx', b'<html>not a zip</html>'),
+            ('not-word.docx', empty_zip.getvalue()),
+            ('fake.xlsx', b'plain text'),
+            ('legacy.doc', b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1'),
+            ('legacy.xls', b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1'),
+        ], start=2):
+            with self.subTest(name=name):
+                res = self.request('upload/site/' + name, raw, rev=offset)
+                fid = res['data']['projects'][0]['files'][0]['id']
+                self.request('preview/' + fid, status=415)
+                self.assertEqual(self.request('download/' + fid), raw)
+
+    def test_legacy_stored_email_renders_via_mail_endpoint(self):
+        raw = (b'Subject: Legacy HTML\r\nFrom: Sam <sam@example.org>\r\n'
+               b'Content-Type: text/html; charset=utf-8\r\n\r\n'
+               b'<table><tr><td>Alpha</td><td>Beta</td></tr></table>')
+        res = self.request('import/eml/site', raw)
+        mail = res['data']['mail'][0]
+        # Simulate an older database where hasHtml was never stored in workspace JSON.
+        del mail['hasHtml']
+        self.request('state', json.dumps(res['data']).encode(), rev=res['rev'])
+        rendered = self.request('mail/' + mail['id']).decode('utf-8')
+        self.assertIn('<table><tr><td>Alpha</td><td>Beta</td></tr></table>', rendered)
 
 
 if __name__ == '__main__':

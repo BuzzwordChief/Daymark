@@ -1,19 +1,33 @@
 'use strict';
 
 // Reference URLs contain stable IDs only. The visible title is resolved again
-// on read so a renamed project or card keeps its links.
+// on read so a renamed document, file, email or card keeps its links.
 const References=(()=>{
   const popup=document.getElementById('references');
   let active,choices=[],selected=0;
   function lookup(href){
     if(!href)return;
-    const match=/^#([\w-]+)\/(overview|card\/(\d+))$/.exec(href);
+    const match=/^#([\w-]+)\/(card|document|file|email)\/([^/#?]+)$/.exec(href);
     if(!match)return;
-    const p=db?.projects.find(p=>p.id===match[1]);
+    const [,pid,kind,rawId]=match;
+    let id;
+    try{id=decodeURIComponent(rawId)}catch{return}
+    const p=db?.projects.find(p=>p.id===pid);
     if(!p)return;
-    if(!match[3])return {p,href,label:'@'+p.name};
-    const c=p.cards.find(card=>card.id===Number(match[3]));
-    if(c)return {p,c,href,label:'#'+c.id+' '+c.title};
+    if(kind==='card'){
+      if(!/^\d+$/.test(id))return;
+      const c=p.cards.find(card=>card.id===Number(id));
+      if(c)return {p,c,kind,href,label:'#'+c.id+' '+c.title,open:()=>viewCard(c,p)};
+    }else if(kind==='document'){
+      const d=p.docs.find(doc=>String(doc.id)===id);
+      if(d)return {p,d,kind,href,label:'@'+d.title,open:()=>docForm(d,false,p)};
+    }else if(kind==='file'){
+      const f=p.files.find(file=>String(file.id)===id);
+      if(f)return {p,f,kind,href,label:'@'+f.title,open:()=>filePage(f,p)};
+    }else if(kind==='email'){
+      const m=db.mail.find(mail=>String(mail.id)===id&&mail.projects?.includes(p.id));
+      if(m)return {p,m,kind,href,label:'@'+m.title,open:()=>mailForm(m,p)};
+    }
   }
   function close(){
     if(active)active.el.removeAttribute('aria-activedescendant');
@@ -51,29 +65,54 @@ const References=(()=>{
     // just because the caret moved past the link's trailing space.
     if(doc.getCommonAttributesAtRange([start,start+1]).href)return close();
     const list=[];
-    for(const p of activeProjects()){
-      if(!isCard){
-        if(p.name.toLowerCase().includes(term))list.push({label:'@'+p.name,href:'#'+p.id+'/overview',p});
-      }else{
+    const projects=activeProjects();
+    if(isCard){
+      for(const p of projects){
         for(const c of p.cards){
           const value=c.id+' '+c.title;
-          if((value+' '+p.name).toLowerCase().includes(term))list.push({label:'#'+value,href:'#'+p.id+'/card/'+c.id,p,c});
+          if((value+' '+p.name).toLowerCase().includes(term)){
+            list.push({label:'#'+value,title:c.title,href:'#'+p.id+'/card/'+c.id,p,c,glyph:'Board',detail:p.name,updated:c.modified||0});
+          }
+        }
+      }
+    }else{
+      const seenMail=new Set();
+      const ordered=project&&projects.includes(project)?[project,...projects.filter(p=>p!==project)]:projects;
+      const stamp=item=>item.modified||(item.date?Date.parse(item.date+'T00:00:00')||0:0);
+      const detail=(p,kind)=>page<4&&p===project?kind:p.name;
+      for(const p of ordered){
+        for(const d of p.docs){
+          if((d.title+' '+p.name).toLowerCase().includes(term)){
+            list.push({label:'@'+d.title,title:d.title,href:'#'+p.id+'/document/'+encodeURIComponent(d.id),p,glyph:'Docs',detail:detail(p,'Document'),updated:stamp(d)});
+          }
+        }
+        for(const f of p.files){
+          if((f.title+' '+p.name).toLowerCase().includes(term)){
+            list.push({label:'@'+f.title,title:f.title,href:'#'+p.id+'/file/'+encodeURIComponent(f.id),p,glyph:Writing.isImage(f.title)?'image':'Docs',detail:detail(p,fileKind(f.title)),updated:stamp(f)});
+          }
+        }
+        for(const mail of db.mail){
+          if(!mail.projects?.includes(p.id)||seenMail.has(mail.id))continue;
+          seenMail.add(mail.id);
+          if((mail.title+' '+(mail.sender||'')+' '+p.name).toLowerCase().includes(term)){
+            list.push({label:'@'+mail.title,title:mail.title,href:'#'+p.id+'/email/'+encodeURIComponent(mail.id),p,glyph:'mail',detail:detail(p,'Email'),updated:stamp(mail)});
+          }
         }
       }
     }
     function rank(item){
       if(String(item.c?.id)===term)return 0;
-      const name=item.c?item.c.title:item.p.name;
-      if(term&&name.toLowerCase().startsWith(term))return 1;
-      return item.p===project?2:3;
+      const local=page<4&&item.p===project?0:2;
+      if(term&&item.title.toLowerCase().startsWith(term))return 1+local;
+      return 2+local;
     }
-    choices=list.sort((a,b)=>rank(a)-rank(b)).slice(0,8);
+    choices=list.sort((a,b)=>rank(a)-rank(b)||(b.updated||0)-(a.updated||0)).slice(0,8);
     if(!choices.length)return close();
     if(active?.el!==el||active.start!==start||active.end!==end)selected=0;
     active={el,start,end};
-    popup.innerHTML=`<div class="groupLabel">${isCard?'Cards':'Projects'}</div>`+choices.map((item,i)=>
+    popup.innerHTML=`<div class="groupLabel">${isCard?'Cards':'Docs &amp; files'}</div>`+choices.map((item,i)=>
       `<button type="button" tabindex="-1" role="option" id="ref-${i}" aria-selected="${i===selected}">
-        ${icon(isCard?'Board':'projects',16)}<span>${esc(item.label)}</span>${item.c?`<small>${esc(item.p.name)}</small>`:''}</button>`).join('');
+        ${icon(item.glyph,16)}<span>${esc(item.label)}</span>${item.detail?`<small>${esc(item.detail)}</small>`:''}</button>`).join('');
     $$('button',popup).forEach((b,i)=>b.onclick=()=>choose(i));
     popup.hidden=false;
     el.setAttribute('aria-activedescendant','ref-'+selected);
@@ -113,7 +152,7 @@ const References=(()=>{
     if(a.closest('trix-editor'))return;
     const item=lookup(a.getAttribute('href'));
     if(!item)return toast('This reference is no longer available.');
-    if(item.c)viewCard(item.c,item.p);else go(1,item.p);
+    item.open();
   });
   window.addEventListener('resize',close);
   window.addEventListener('scroll',close);

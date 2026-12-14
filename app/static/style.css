@@ -213,6 +213,8 @@ footer{justify-content:flex-end;gap:12px;border-top:1px solid var(--line);paddin
 .hint{background:var(--faint);padding:16px;border-radius:10px}
 .hint p{margin-top:7px}
 #preview{max-height:200px;overflow:auto}
+#preview:has(.mailFrame){max-height:360px;padding:8px}
+#preview .mailFrame{height:240px;min-height:140px;border:0;border-radius:6px;margin-bottom:8px}
 input[type=checkbox]{width:17px;height:17px}
 #toast,#drop{position:fixed;left:50%;transform:translateX(-50%);z-index:10;text-align:center;border-radius:14px;padding:12px 20px;box-shadow:0 8px 30px #15243b20}
 #toast{bottom:72px;font-size:14px;pointer-events:none;overflow-wrap:anywhere;color:white;background:var(--ink);max-width:96vw;border-radius:40px}
@@ -598,6 +600,16 @@ body{padding-bottom:85px}
 .fileActions small{margin:0}
 #pageSheet.filePage form{gap:14px}
 #pageSheet.previewPage form{max-width:970px;gap:10px}
+#pageSheet.mailPage form{max-width:920px}
+.mailMeta{flex-wrap:wrap;gap:8px 14px}
+.mailMeta a.link{display:inline-flex;align-items:center}
+.mailFrame{width:100%;min-height:140px;height:360px;border:1px solid var(--edge);border-radius:10px;background:#fff;display:block}
+.mailAttachments{display:grid;gap:7px}
+.mailAttachments>b{font-size:14px;margin-bottom:2px}
+.mailAttachments .sourceLink{align-items:center}
+.mailAttachments .sourceLink small{margin-top:2px;font-size:12.5px}
+.mailAttachments .sourceLink svg:first-child{width:26px;height:27px}
+.mailAttachments .sourceLink+.sourceLink{margin-top:0}
 .previewPage .fileActions{padding-bottom:4px}
 @media(max-width:640px){
   #pageSheet .fileActions .row{font-size:13px;gap:8px}
@@ -673,6 +685,7 @@ a.btn:hover{border-color:var(--green);color:var(--green)}
 .nativeImage{max-width:100%;max-height:70dvh;min-width:0}
 .documentEditor trix-editor.receiving{background:var(--mint);border-radius:8px}
 .nativePDF{width:100%;height:clamp(420px,73vh,1050px);border:0;border-radius:10px;background:var(--faint)}
+.officePreview{border:1px solid var(--edge);background:#fff}
 
 /* Paper cards and the ticket */
 .board .card{
